@@ -6,7 +6,7 @@ from plotly.io import to_html
 from plotly.offline import get_plotlyjs
 
 from . import __version__, encoders
-from .estimate import COMMAND_NOTE, comparisons, optimum_point
+from .estimate import command_note, comparisons, optimum_point
 from .models import VideoResult
 from .terminal import COMPARISON_COLUMNS, comparison_rows, fmt_bytes, verification_line
 
@@ -83,7 +83,7 @@ def _verdict(result: VideoResult, stale: bool) -> str:
     if result.recommended_cmd and not stale:
         parts.append(f"<pre>{escape(result.recommended_cmd)}</pre>"
                      f'<button onclick="{_COPY}">Copy command</button>'
-                     f'<div class="file">{COMMAND_NOTE}</div>')
+                     f'<div class="file">{command_note(result)}</div>')
     return f'<section class="card">{"".join(parts)}</section>'
 
 

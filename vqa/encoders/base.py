@@ -47,10 +47,17 @@ def c_bounds(spec: EncoderSpec) -> tuple[int, int]:
     return low, high
 
 
+def offers_10bit(spec: EncoderSpec) -> bool:
+    """Whether the 10-bit option applies: HEVC and AV1 encoders only."""
+    return spec.pix_fmt_10 is not None and spec.codec in ("hevc", "av1")
+
+
 def build_encode_cmd(spec: EncoderSpec, src: Path, dst: Path, q: int, preset: str | None,
-                     info: VideoInfo, *, for_user: bool = False) -> list[str]:
+                     info: VideoInfo, *, for_user: bool = False,
+                     force_10bit: bool = False) -> list[str]:
     """Test encodes keep only the video; the user's command keeps every stream."""
-    ten_bit = info.bit_depth > 8 and spec.pix_fmt_10 is not None
+    ten_bit = spec.pix_fmt_10 is not None and (info.bit_depth > 8
+                                               or (force_10bit and offers_10bit(spec)))
     preset = preset or spec.default_preset
 
     # "V" is video that is not cover art. Data and timecode tracks are not mapped:
@@ -82,8 +89,11 @@ def build_encode_cmd(spec: EncoderSpec, src: Path, dst: Path, q: int, preset: st
     return cmd + [str(dst)]
 
 
-def encode_warnings(spec: EncoderSpec, info: VideoInfo) -> list[str]:
+def encode_warnings(spec: EncoderSpec, info: VideoInfo, force_10bit: bool = False) -> list[str]:
     warnings = []
+    if force_10bit and info.bit_depth <= 8 and not offers_10bit(spec):
+        warnings.append(f"The 10-bit option applies to HEVC and AV1 only, so {spec.label} "
+                        "encodes in 8-bit.")
     if info.bit_depth > 8 and spec.pix_fmt_10 is None:
         warnings.append(f"Source is {info.bit_depth}-bit but {spec.label} is 8-bit only; "
                         "output will be 8-bit.")

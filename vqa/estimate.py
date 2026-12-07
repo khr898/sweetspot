@@ -2,12 +2,18 @@
 import json
 
 from . import encoders
-from .encoders.base import build_encode_cmd
+from .encoders.base import build_encode_cmd, offers_10bit
 from .ffmpeg import join_command
 from .models import SweepPoint, VideoResult
 
 COMMAND_NOTE = ("The command keeps the main video, all audio and all subtitles; cover art and "
                 "data tracks are not copied.")
+
+
+def command_note(result: VideoResult) -> str:
+    forced = (result.settings.get("bit_depth") == "10"
+              and offers_10bit(encoders.get(result.encoder_key)))
+    return COMMAND_NOTE + (" 10-bit output." if forced else "")
 
 
 def optimum_point(result: VideoResult) -> SweepPoint | None:
@@ -31,7 +37,8 @@ def recommended_command(result: VideoResult) -> str | None:
     target = source.with_name(f"{source.stem}.{result.encoder_key}.mkv")
     return join_command(build_encode_cmd(
         encoders.get(result.encoder_key), source, target, result.decision.optimal_q,
-        result.preset, result.video, for_user=True))
+        result.preset, result.video, for_user=True,
+        force_10bit=result.settings.get("bit_depth") == "10"))
 
 
 def comparisons(results: list[VideoResult]) -> list[list[VideoResult]]:

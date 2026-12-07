@@ -27,6 +27,11 @@ def metric_geometry(width: int, height: int, s: Settings) -> tuple[int, int, str
     return out_w, out_h, model
 
 
+def metric_format(ref_pix_fmt: str, s: Settings) -> str:
+    """Compare at the deeper of the two sides, or a gain from 10-bit output would be hidden."""
+    return "yuv420p10le" if s.bit_depth == "10" else ref_pix_fmt
+
+
 def build_filter_graph(out_w: int, out_h: int, pix_fmt: str) -> str:
     """Identical scaling for input 0 (encode) and input 1 (reference)."""
     chain = f"setpts=PTS-STARTPTS,scale={out_w}:{out_h}:flags=bicubic,format={pix_fmt}"
@@ -83,11 +88,12 @@ def _feed(source: str, target: str, chain: str) -> list[str]:
             "-fps_mode", "passthrough", "-strict", "-1", "-f", "yuv4mpegpipe", target]
 
 
-def _run_vmaf_tool(ref: RefClip, ref_name: str, enc_name: str, size: tuple[int, int], model: str,
-                   threads: int, timeout: int, workdir: Path, run, spawn_writer) -> bool:
+def _run_vmaf_tool(ref: RefClip, pix_fmt: str, ref_name: str, enc_name: str,
+                   size: tuple[int, int], model: str, threads: int, timeout: int, workdir: Path,
+                   run, spawn_writer) -> bool:
     """Drive the standalone `vmaf` tool, through named pipes where the system has them."""
     width, height = size
-    chain = (f"setpts=PTS-STARTPTS,scale={width}:{height}:flags=bicubic,format={ref.pix_fmt}")
+    chain = (f"setpts=PTS-STARTPTS,scale={width}:{height}:flags=bicubic,format={pix_fmt}")
     feeds = [_feed(ref_name, _Y4M[0], chain), _feed(enc_name, _Y4M[1], chain)]
     vmaf = ["vmaf", "-r", _Y4M[0], "-d", _Y4M[1], "--model", f"version={model}",
             "--feature", "psnr", "--feature", "float_ssim", "--threads", str(threads),
@@ -98,7 +104,7 @@ def _run_vmaf_tool(ref: RefClip, ref_name: str, enc_name: str, size: tuple[int, 
     except (AttributeError, OSError):          # Windows, or a disk without pipe support
         for name in _Y4M:
             (workdir / name).unlink(missing_ok=True)
-        bytes_per_pixel = 1.5 * (2 if ref.pix_fmt.endswith("10le") else 1)
+        bytes_per_pixel = 1.5 * (2 if pix_fmt.endswith("10le") else 1)
         if shutil.disk_usage(workdir).free < 2 * ref.frames * width * height * bytes_per_pixel:
             return False
         for feed in feeds:
@@ -125,6 +131,7 @@ def measure(ref: RefClip, enc: EncodedClip, info: VideoInfo, s: Settings, workdi
     if enc.frames != ref.frames:
         return None                      # never compare clips of different length
     out_w, out_h, model = metric_geometry(info.width, info.height, s)
+    pix_fmt = metric_format(ref.pix_fmt, s)
     threads = s.threads or os.cpu_count() or 1
     timeout = timeouts(info.width, info.height, s)["metric"]
     # Bare relative names: no user text ever reaches a filter string.
@@ -138,10 +145,10 @@ def measure(ref: RefClip, enc: EncodedClip, info: VideoInfo, s: Settings, workdi
     clean()                              # a leftover log must never be read as this result
     try:
         if backend == "cli":
-            ok = _run_vmaf_tool(ref, ref_name, enc_name, (out_w, out_h), model, threads, timeout,
+            ok = _run_vmaf_tool(ref, pix_fmt, ref_name, enc_name, (out_w, out_h), model, threads, timeout,
                                 workdir, run, spawn_writer)
         else:
-            graph = build_filter_graph(out_w, out_h, ref.pix_fmt)
+            graph = build_filter_graph(out_w, out_h, pix_fmt)
             if backend == "ffmpeg":
                 graph += (f";[dist][ref]libvmaf=model=version={model}"
                           ":feature=name=psnr|name=float_ssim:log_fmt=json:log_path=vmaf.json"

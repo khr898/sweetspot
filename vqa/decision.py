@@ -57,7 +57,7 @@ def decide(points: list[SweepPoint], spec: EncoderSpec, info: VideoInfo, s: Sett
     """`verified_q`: the value that passed the verification encode, which then is the answer."""
     ordered = sorted(points, key=lambda p: p.c)          # best quality first
     valid = [p for p in ordered if p.valid]
-    warnings = encode_warnings(spec, info)
+    warnings = encode_warnings(spec, info, s.bit_depth == "10")
     warnings += [f"{spec.q_label} q={p.q} could not be measured: {p.invalid_reason}."
                  for p in ordered if not p.valid]
     if not valid:

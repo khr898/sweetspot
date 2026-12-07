@@ -52,6 +52,9 @@ Or give everything on the command line:
 .venv/bin/python -m vqa path/to/video.mp4 --encoder x265 --preset x265=slow --yes
 ```
 
+`--bit-depth 10` makes HEVC and AV1 encoders produce 10-bit output from 8-bit video,
+which can reduce banding. Other encoders ignore it and say so.
+
 To compare presets of one encoder on the same test clips:
 
 ```bash

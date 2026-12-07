@@ -10,6 +10,7 @@ from pathlib import Path
 from . import __version__, encoders
 from .clips import check_disk
 from .config import Settings
+from .encoders.base import offers_10bit
 from .encoders.detect import check_encoder
 from .estimate import estimate_full_bytes, recommended_command
 from .ffmpeg import keep_awake, tool, vmaf_backend
@@ -72,6 +73,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--clip-duration", type=_number(1, 600), metavar="S")
     p.add_argument("--upscaled-source", action="store_true",
                    help="measure at 1080p (its benefit for upscaled video is not yet proven)")
+    p.add_argument("--bit-depth", choices=("source", "10"),
+                   help="10 encodes 8-bit video as 10-bit with HEVC and AV1 (default: source)")
     p.add_argument("--workdir", type=Path, help="folder for temporary clips")
     p.add_argument("--results", type=Path, help="results file (default vqa_results.json)")
     p.add_argument("--report", type=Path, help="HTML report (default video_quality_report.html)")
@@ -97,6 +100,7 @@ def settings_from(args: argparse.Namespace) -> Settings:
         "clip_duration": args.clip_duration, "results_path": args.results,
         "report_path": args.report, "timeout_scale": args.timeout_scale,
         "threads": args.threads, "verify_seconds": args.verify_seconds,
+        "bit_depth": args.bit_depth,
         "workdir": args.workdir.resolve() if args.workdir else None,
     }
     return Settings(upscaled_source=args.upscaled_source, resume=not args.no_resume,
@@ -214,7 +218,7 @@ def _choose_presets(specs, given: list | None, compare: dict, interactive: bool)
     return presets
 
 
-def _ask_quality_settings(args, s: Settings) -> None:
+def _ask_quality_settings(args, s: Settings, specs) -> None:
     import questionary
     if args.target is None:
         choices = [questionary.Choice(f"VMAF {score:.0f}: {text}", value=score)
@@ -228,6 +232,12 @@ def _ask_quality_settings(args, s: Settings) -> None:
         ]
         s.upscaled_source = _ask(questionary.select("Source type:", choices=choices,
                                                     default=choices[0]))
+    if args.bit_depth is None and any(offers_10bit(spec) for spec in specs):
+        choices = [
+            questionary.Choice("Same as the source", value="source"),
+            questionary.Choice("10-bit with HEVC and AV1 (needs a modern player)", value="10"),
+        ]
+        s.bit_depth = _ask(questionary.select("Bit depth:", choices=choices, default=choices[0]))
 
 
 def _confirm(question: str, args, interactive: bool) -> None:
@@ -334,7 +344,7 @@ def _run(args: argparse.Namespace) -> int:
     specs = _choose_encoders([*(args.encoder or []), *compare] or None, s, interactive)
     presets = _choose_presets(specs, args.preset, compare, interactive)
     if interactive:
-        _ask_quality_settings(args, s)
+        _ask_quality_settings(args, s, specs)
 
     backend = vmaf_backend()
     _say(f"VMAF backend: {backend}")

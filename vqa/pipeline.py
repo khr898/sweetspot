@@ -25,7 +25,7 @@ _SCHEMA = 2                   # 1 lacks the verification fields, which then take
 _MAX_STEPS = 3                # how far verification may move toward better quality
 # Settings that change what is measured or how a point is judged.
 _RESULT_SETTINGS = ("target_vmaf", "low_margin", "ssim_target", "clip_duration", "num_clips",
-                    "hard_fraction", "upscaled_source")
+                    "hard_fraction", "upscaled_source", "bit_depth")
 
 
 class _Abort(Exception):
@@ -63,7 +63,9 @@ def _test_clip(spec, preset, q, ref: RefClip, info, s, backend, check_alignment,
     limits = timeouts(info.width, info.height, s)
     limit = limits["encode_hw" if spec.is_hardware else "encode_sw"]
     try:
-        done = run(build_encode_cmd(spec, ref.path, out, q, preset, info), timeout=limit)
+        cmd = build_encode_cmd(spec, ref.path, out, q, preset, info,
+                               force_10bit=s.bit_depth == "10")
+        done = run(cmd, timeout=limit)
         if done.timed_out:
             return None, None, f"the encode timed out after {limit} s"
         if done.returncode != 0 or not out.is_file():

@@ -143,7 +143,8 @@ def test_interactive_menu(world, monkeypatch):
     def prompt(message, *args, **kwargs):
         asked.append(message)
         for key, value in (("Encoders", ["svtav1"]), ("preset", "4"), ("target", 97.0),
-                           ("Source", False), ("Analyse", True)):
+                           ("Source", False), ("Bit depth", "source"),
+                           ("Analyse", True)):
             if key.lower() in message.lower():
                 return Answer(value)
         raise AssertionError(message)
@@ -154,7 +155,7 @@ def test_interactive_menu(world, monkeypatch):
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True, raising=False)
     assert cli.main([]) == 0
     assert world["runs"] == [("v.mp4", "svtav1", "4", 97.0, "cli")]
-    assert len(asked) == 5
+    assert len(asked) == 6
 
 
 def test_help_and_version_need_no_ffmpeg(tmp_path):

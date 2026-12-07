@@ -4,7 +4,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from . import encoders
-from .estimate import COMMAND_NOTE, comparisons, optimum_point, recommended_preset
+from .estimate import command_note, comparisons, optimum_point, recommended_preset
 from .models import SweepPoint, VideoResult
 
 
@@ -95,4 +95,4 @@ def print_summary(results: list[VideoResult]) -> None:
         if result.decision.optimal_q is not None:
             print(f"  {verification_line(result)}")
         if result.recommended_cmd:
-            print(f"  {COMMAND_NOTE}\n\n{result.recommended_cmd}")
+            print(f"  {command_note(result)}\n\n{result.recommended_cmd}")
