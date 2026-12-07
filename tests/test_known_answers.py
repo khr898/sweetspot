@@ -7,6 +7,7 @@ import pytest
 
 from tests.helpers import encoded_clip, ffmpeg, lossless_x264, reference_clip, x264
 from vqa.config import Settings
+from vqa.decision import aggregate, point_passes
 from vqa.ffmpeg import has_filter, run_cmd, tool, vmaf_backend
 from vqa.integrity import alignment_offset
 from vqa.metrics import build_filter_graph, measure, metric_geometry
@@ -138,3 +139,12 @@ def test_ka11_psnr_agrees_with_ffmpeg(sdr):
     values = [float(v) for v in re.findall(r"psnr_y:([0-9.]+)", (work / "psnr.log").read_text())]
     assert len(values) == ref.frames
     assert abs(from_vmaf - sum(values) / len(values)) < 0.2
+
+
+def test_ka8_localised_damage_fails_the_pass_rule(sdr):
+    _, ref, work = sdr
+    blurred = x264(ref.path, work / "blur2.mkv", 12, "-vf",
+                   "gblur=sigma=8:enable='between(n,30,35)'")
+    got = score(sdr, blurred)
+    s = Settings(target_vmaf=got.mean - 1)          # the mean alone would pass
+    assert not point_passes(aggregate(12, 12, [got], [blurred], s), s)
