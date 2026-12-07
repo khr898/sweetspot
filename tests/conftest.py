@@ -1,19 +1,16 @@
 """Shared fixtures. Videos are generated at test time and never committed."""
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
 
-GOLDEN_DATA = Path(__file__).parent / "golden" / "data"
+from vqa import encoders
+from vqa.config import Settings
+from vqa.encoders.detect import check_encoder
 
-# registry key -> ffmpeg encoder name, for the enc_<key> markers
-ENCODER_NAMES = {
-    "x264": "libx264", "x265": "libx265", "svtav1": "libsvtav1", "aom": "libaom-av1",
-    "vp9": "libvpx-vp9", "h264_vt": "h264_videotoolbox", "hevc_vt": "hevc_videotoolbox",
-    **{f"{codec}_{vendor}": f"{codec}_{vendor}"
-       for codec in ("h264", "hevc", "av1") for vendor in ("nvenc", "amf", "qsv")},
-}
+GOLDEN_DATA = Path(__file__).parent / "golden" / "data"
 
 # Colour bars with motion plus temporal noise, so encoders have texture to work on.
 _PICTURE = "testsrc2=size={size}:rate=30:duration={duration},noise=alls=12:allf=t"
@@ -28,18 +25,26 @@ def _available_tools():
 
 
 def _listed(flag):
-    """Names from the second column of `ffmpeg -encoders` / `ffmpeg -filters`."""
+    """Names from the second column of `ffmpeg -filters`."""
     if shutil.which("ffmpeg") is None:
         return set()
     lines = _output(["ffmpeg", "-hide_banner", flag]).splitlines()
     return {parts[1] for parts in (line.split() for line in lines) if len(parts) > 1}
 
 
+def _encoder_reason(key, workdir):
+    """Why an encoder cannot be used here, or None when it works."""
+    if shutil.which("ffmpeg") is None:
+        return "ffmpeg not found on PATH"
+    status = check_encoder(encoders.get(key), workdir, Settings())
+    return None if status.usable else f"encoder {key} is not usable here: {status.reason}"
+
+
 def pytest_collection_modifyitems(config, items):
     have = _available_tools()
-    encoders = _listed("-encoders")
     has_vmaf = have["vmaf"] or "libvmaf" in _listed("-filters")
     has_golden = GOLDEN_DATA.is_dir() and any(GOLDEN_DATA.iterdir())
+    workdir = Path(tempfile.mkdtemp(prefix="vqa_detect_"))
 
     for item in items:
         reasons = []
@@ -50,11 +55,14 @@ def pytest_collection_modifyitems(config, items):
             reasons.append("no VMAF backend (libvmaf filter or vmaf tool)")
         if "golden" in marks and not has_golden:
             reasons.append("no golden data; run tests/golden/fetch.py")
-        for key, name in ENCODER_NAMES.items():
-            if f"enc_{key}" in marks and name not in encoders:
-                reasons.append(f"encoder {name} is not usable here")
+        for mark in marks:
+            if mark.startswith("enc_"):
+                reason = _encoder_reason(mark.removeprefix("enc_"), workdir)
+                if reason:
+                    reasons.append(reason)
         if reasons:
             item.add_marker(pytest.mark.skip(reason="; ".join(reasons)))
+    shutil.rmtree(workdir, ignore_errors=True)
 
 
 @pytest.fixture(scope="session")
