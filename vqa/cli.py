@@ -3,6 +3,7 @@ import argparse
 import importlib.util
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 from . import __version__, encoders
@@ -70,6 +71,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeout-scale", type=_number(0.01, 1000), metavar="X")
     p.add_argument("--threads", type=_number(0, 1024, int), metavar="N")
     p.add_argument("--list-encoders", action="store_true", help="what is usable on this machine")
+    p.add_argument("--report-only", action="store_true",
+                   help="rebuild the HTML report from the results file")
     p.add_argument("--yes", action="store_true", help="no questions; use the defaults")
     p.add_argument("--no-verify", action="store_true", help="skip the verification encode")
     p.add_argument("--verify-seconds", type=_number(1, 1e9), metavar="S")
@@ -234,10 +237,29 @@ def _complete(result, s: Settings):
     return result
 
 
+def _write_report(s: Settings) -> bool:
+    """Everything in the results file; dated by that file, so a rebuild is identical."""
+    from .report import build_report
+    try:
+        saved = load_results(s.results_path)
+    except ValueError as error:
+        raise UsageError(str(error)) from error
+    if not saved:
+        return False
+    written = datetime.fromtimestamp(s.results_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+    s.report_path.write_text(build_report(list(saved.values()), written), encoding="utf-8")
+    _say(f"\nReport: {s.report_path.resolve()}")
+    return True
+
+
 def _run(args: argparse.Namespace) -> int:
     _check_dependencies()
     from .terminal import point_line, print_summary
     s = settings_from(args)
+    if args.report_only:
+        if not _write_report(s):
+            raise UsageError(f"There are no saved results in {s.results_path}.")
+        return 0
     for name in ("ffmpeg", "ffprobe"):
         if tool(name) is None:
             raise UsageError(f"{name} was not found. Install ffmpeg and put it on your PATH.")
@@ -308,6 +330,7 @@ def _run(args: argparse.Namespace) -> int:
     finally:
         if results:
             print_summary(results)
+            _write_report(s)
     return 0 if any(r.decision.optimal_q is not None for r in results) else 1
 
 

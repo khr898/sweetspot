@@ -105,3 +105,4 @@ class VideoResult:
     recommended_cmd: str | None
     est_full_bytes: int | None
     fingerprint: str = ""        # identifies the file and settings, for resume
+    settings: dict = field(default_factory=dict)  # what this result was measured with

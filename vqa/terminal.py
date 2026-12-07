@@ -40,7 +40,7 @@ def print_summary(results: list[VideoResult]) -> None:
         spec = encoders.get(result.encoder_key)
         point = optimum_point(result)
         table.add_row(
-            escape(result.video.path.name), spec.label, result.preset or "-",
+            escape(result.video.path.name), result.encoder_key, result.preset or "-",
             f"{spec.q_label} {point.q}" if point else result.decision.status,
             f"{point.mean:.2f}" if point else "-",
             f"{point.worst_p5:.2f}" if point else "-",

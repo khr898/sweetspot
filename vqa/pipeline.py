@@ -204,7 +204,8 @@ def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Set
         windows=previous.windows if previous else [], points=[],
         decision=Decision(None, "failed", "low",
                           ["The analysis was interrupted before it finished."]),
-        recommended_cmd=None, est_full_bytes=None, fingerprint=key)
+        recommended_cmd=None, est_full_bytes=None, fingerprint=key,
+        settings={**{name: getattr(s, name) for name in _RESULT_SETTINGS}, "backend": backend})
     own_base = None if s.workdir else Path(tempfile.mkdtemp(prefix="vqa_"))
     folder = None
     refs: list[RefClip] = []
