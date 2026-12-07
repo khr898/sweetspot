@@ -161,3 +161,41 @@ def fx_static(fixture_dir):
     still = _clip(fixture_dir, "still.png", *_lavfi(duration=1), "-frames:v", "1")
     return _clip(fixture_dir, "static.mp4", "-loop", "1", "-framerate", "30", "-i", str(still),
                  "-t", "6", *_X264)
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """Everything external replaced; records what would have been analysed."""
+    from dataclasses import replace
+
+    from tests.helpers import make_info
+    from tests.test_models import sample_result
+    from vqa import cli
+    from vqa.encoders.detect import EncoderStatus
+    from vqa.models import Decision
+
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x")
+    monkeypatch.chdir(tmp_path)
+    runs = []
+    state = {"backend": "cli", "optimal": 20, "disk": None, "raise": None}
+
+    def analyse(info, spec, preset, s, backend, on_point=None, refs=None):
+        if state["raise"]:
+            raise state["raise"]
+        runs.append((info.path.name, spec.key, preset, s.target_vmaf, backend))
+        decision = Decision(state["optimal"], "found" if state["optimal"] else "unreachable",
+                            "high", ["a warning"])
+        return replace(sample_result(), video=info, encoder_key=spec.key, preset=preset,
+                       decision=decision)
+
+    monkeypatch.setattr(cli, "analyse_video", analyse)
+    monkeypatch.setattr(cli, "probe_video", lambda path: make_info(path=path))
+    monkeypatch.setattr(cli, "vmaf_backend", lambda: state["backend"])
+    monkeypatch.setattr(cli, "check_disk", lambda *a: state["disk"])
+    monkeypatch.setattr(cli, "tool", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(cli, "check_encoder", lambda spec, workdir, s: EncoderStatus(
+        spec.key, spec.family == "software", None if spec.family == "software" else "absent", True))
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: False, raising=False)
+    state["runs"] = runs
+    return state

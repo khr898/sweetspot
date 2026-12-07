@@ -6,9 +6,9 @@ from plotly.io import to_html
 from plotly.offline import get_plotlyjs
 
 from . import __version__, encoders
-from .estimate import COMMAND_NOTE, optimum_point
+from .estimate import COMMAND_NOTE, comparisons, optimum_point
 from .models import VideoResult
-from .terminal import fmt_bytes
+from .terminal import COMPARISON_COLUMNS, comparison_rows, fmt_bytes
 
 _BG, _CARD, _GRID, _TEXT = "#0f0f1a", "#1a1a2e", "#2d4a6e", "#e0e0e0"
 _BLUE, _AMBER, _PINK, _GREEN = "#7ec8e3", "#e8a838", "#e88ec0", "#4ac464"
@@ -170,6 +170,16 @@ def _footer_line(result: VideoResult) -> str:
             f"backend {escape(s['backend'])}, model {escape(result.model or 'none')}.")
 
 
+def _comparison(group: list[VideoResult]) -> str:
+    head = "".join(f"<th>{name}</th>" for name in COMPARISON_COLUMNS)
+    rows = "".join("<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in row) + "</tr>"
+                   for row in comparison_rows(group))
+    return (f'<section class="card"><h2>Preset comparison</h2><div class="file">'
+            f"{escape(group[0].video.path.name)} &middot; "
+            f"{escape(encoders.get(group[0].encoder_key).label)}</div>"
+            f'<div class="scroll"><table><tr>{head}</tr>{rows}</table></div></section>')
+
+
 def build_report(results: list[VideoResult], written: str) -> str:
     details = "".join(
         f"<h2>{escape(r.video.path.name)} &middot; {escape(encoders.get(r.encoder_key).label)}</h2>"
@@ -181,6 +191,7 @@ def build_report(results: list[VideoResult], written: str) -> str:
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>Video quality report</title><style>{_STYLE}</style>"
         f"<script>{get_plotlyjs()}</script></head><body><h1>Video quality report</h1>"
+        f"{''.join(_comparison(g) for g in comparisons(results))}"
         f"{''.join(_verdict(r) for r in results)}{details}"
         f"<footer>vqa {__version__}. Results saved {escape(written)}.<br>{footer}</footer>"
         "</body></html>")

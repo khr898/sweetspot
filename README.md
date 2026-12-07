@@ -52,6 +52,15 @@ Or give everything on the command line:
 .venv/bin/python -m vqa path/to/video.mp4 --encoder x265 --preset x265=slow --yes
 ```
 
+To compare presets of one encoder on the same test clips:
+
+```bash
+.venv/bin/python -m vqa path/to/video.mp4 --compare-presets x265=slow,medium --yes
+```
+
+The smallest result is recommended; if another preset is within 3 % of it in size, the
+faster one is.
+
 Give a folder instead of a file to analyse every video in it. `python3
 video_quality_analyzer.py` still works and does the same thing.
 

@@ -1,16 +1,11 @@
 import os
 import subprocess
 import sys
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from tests.helpers import make_info
-from tests.test_models import sample_result
 from vqa import cli
-from vqa.encoders.detect import EncoderStatus
-from vqa.models import Decision
 
 
 def parse(*argv):
@@ -55,36 +50,6 @@ def test_discover_resolves_files_and_folders(tmp_path, monkeypatch):
     assert all(p.is_absolute() for p in got)
     with pytest.raises(cli.UsageError):
         cli.discover(["nothing.mp4"])
-
-
-@pytest.fixture
-def world(tmp_path, monkeypatch):
-    """Everything external replaced; records what would have been analysed."""
-    video = tmp_path / "v.mp4"
-    video.write_bytes(b"x")
-    monkeypatch.chdir(tmp_path)
-    runs = []
-    state = {"backend": "cli", "optimal": 20, "disk": None, "raise": None}
-
-    def analyse(info, spec, preset, s, backend, on_point=None):
-        if state["raise"]:
-            raise state["raise"]
-        runs.append((info.path.name, spec.key, preset, s.target_vmaf, backend))
-        decision = Decision(state["optimal"], "found" if state["optimal"] else "unreachable",
-                            "high", ["a warning"])
-        return replace(sample_result(), video=info, encoder_key=spec.key, preset=preset,
-                       decision=decision)
-
-    monkeypatch.setattr(cli, "analyse_video", analyse)
-    monkeypatch.setattr(cli, "probe_video", lambda path: make_info(path=path))
-    monkeypatch.setattr(cli, "vmaf_backend", lambda: state["backend"])
-    monkeypatch.setattr(cli, "check_disk", lambda *a: state["disk"])
-    monkeypatch.setattr(cli, "tool", lambda name: "/usr/bin/" + name)
-    monkeypatch.setattr(cli, "check_encoder", lambda spec, workdir, s: EncoderStatus(
-        spec.key, spec.family == "software", None if spec.family == "software" else "absent", True))
-    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: False, raising=False)
-    state["runs"] = runs
-    return state
 
 
 def test_non_interactive_run_uses_defaults(world, capsys):

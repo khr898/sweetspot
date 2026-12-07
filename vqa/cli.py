@@ -1,5 +1,6 @@
 """Command line and interactive menu. Prompts appear only for what the flags leave open."""
 import argparse
+import contextlib
 import importlib.util
 import sys
 import tempfile
@@ -12,7 +13,7 @@ from .config import Settings
 from .encoders.detect import check_encoder
 from .estimate import estimate_full_bytes, recommended_command
 from .ffmpeg import keep_awake, tool, vmaf_backend
-from .pipeline import analyse_video, load_results, save_results
+from .pipeline import References, analyse_video, load_results, save_results
 from .probe import probe_video
 
 _VIDEO_SUFFIXES = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".ts", ".mts", ".m2ts",
@@ -51,12 +52,19 @@ def _preset_pair(text: str) -> tuple[str, str]:
     return key, value
 
 
+def _preset_list(text: str) -> tuple[str, list[str]]:
+    key, value = _preset_pair(text)
+    return key, list(dict.fromkeys(part for part in value.split(",") if part))
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="vqa", description="Find the smallest encode that is still visually lossless.")
     p.add_argument("paths", nargs="*", help="video files or folders (default: current folder)")
     p.add_argument("--encoder", action="append", metavar="KEY", help="may be repeated")
     p.add_argument("--preset", action="append", type=_preset_pair, metavar="KEY=VALUE")
+    p.add_argument("--compare-presets", action="append", type=_preset_list, metavar="KEY=A,B,C",
+                   help="analyse several presets of one encoder and recommend one")
     p.add_argument("--target", type=_number(1, 100), help="VMAF to reach, for example 95")
     p.add_argument("--low-margin", type=_number(0, 100),
                    help="how far the worst frames may fall below the target (default 6)")
@@ -178,22 +186,31 @@ def _choose_encoders(wanted: list[str] | None, s: Settings, interactive: bool) -
     return [encoders.get(key) for key in keys]
 
 
-def _choose_presets(specs, given: list | None, interactive: bool) -> dict:
-    presets = {spec.key: spec.default_preset for spec in specs}
+def _choose_presets(specs, given: list | None, compare: dict, interactive: bool) -> dict:
+    """The presets to analyse for each encoder: one, or several when comparing."""
     explicit = dict(given or [])
-    for key, value in explicit.items():
+    both = sorted(set(explicit) & set(compare))
+    if both:
+        raise UsageError(f"{both[0]} has both --preset and --compare-presets; use one of them.")
+    for key, values in [*((k, [v]) for k, v in explicit.items()), *compare.items()]:
         spec = _spec_for(key)
-        if value not in spec.presets:
-            raise UsageError(f"{key} has no preset {value!r}. Choose from: "
-                             f"{', '.join(spec.presets) or 'none (this encoder has no presets)'}.")
-        presets[key] = value
+        for value in values:
+            if value not in spec.presets:
+                raise UsageError(
+                    f"{key} has no preset {value!r}. Choose from: "
+                    f"{', '.join(spec.presets) or 'none (this encoder has no presets)'}.")
+        if key in compare and len(values) < 2:
+            raise UsageError(f"--compare-presets {key} needs at least two different presets.")
+    presets = {spec.key: [spec.default_preset] for spec in specs}
+    presets.update({key: [value] for key, value in explicit.items()})
+    presets.update(compare)
     if interactive:
         import questionary
         for spec in specs:
-            if spec.presets and spec.key not in explicit:
-                presets[spec.key] = _ask(questionary.select(
+            if spec.presets and spec.key not in explicit and spec.key not in compare:
+                presets[spec.key] = [_ask(questionary.select(
                     f"{spec.label} preset (listed slowest first):", choices=list(spec.presets),
-                    default=spec.default_preset))
+                    default=spec.default_preset))]
     return presets
 
 
@@ -297,8 +314,9 @@ def _run(args: argparse.Namespace) -> int:
         if not _ask(questionary.confirm(f"Analyse {len(videos)} video(s)?", default=True)):
             raise UsageError("Stopped.")
 
-    specs = _choose_encoders(args.encoder, s, interactive)
-    presets = _choose_presets(specs, args.preset, interactive)
+    compare = dict(args.compare_presets or [])
+    specs = _choose_encoders([*(args.encoder or []), *compare] or None, s, interactive)
+    presets = _choose_presets(specs, args.preset, compare, interactive)
     if interactive:
         _ask_quality_settings(args, s)
 
@@ -324,11 +342,15 @@ def _run(args: argparse.Namespace) -> int:
         with keep_awake():
             for info in videos:
                 for spec in specs:
-                    _say(f"\n{info.path.name}: {spec.label}")
-                    result = analyse_video(
-                        info, spec, presets[spec.key], s, backend,
-                        on_point=lambda point: _say(point_line(point)))
-                    results.append(_complete(result, s))
+                    wanted = presets[spec.key]
+                    with contextlib.closing(References(info, spec, s)) as refs:
+                        for preset in wanted:
+                            which = f", preset {preset}" if len(wanted) > 1 else ""
+                            _say(f"\n{info.path.name}: {spec.label}{which}")
+                            result = analyse_video(
+                                info, spec, preset, s, backend,
+                                on_point=lambda point: _say(point_line(point)), refs=refs)
+                            results.append(_complete(result, s))
     except KeyboardInterrupt:
         _say(f"\nInterrupted. Finished readings are saved in {s.results_path.resolve()}; "
              "run the same command again to continue.")

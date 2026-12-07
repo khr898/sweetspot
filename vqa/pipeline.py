@@ -164,32 +164,62 @@ def _video_folder(base: Path, spec: EncoderSpec) -> Path:
             continue
 
 
-def _references(info, s, folder, windows, run) -> tuple[list[RefClip], list[str]]:
-    """Reference clips plus warnings. `windows` is None for a new analysis."""
-    resumed = windows is not None
-    if not resumed:
-        windows = choose_windows(read_packets(info, s, run=run), info, s)
-    run, timed_out = _watch(run)
-    refs = []
-    for window in windows:
-        clip_folder = folder / f"clip{window.index:02d}"
-        clip_folder.mkdir()
-        ref = extract_reference(info, window, clip_folder, s, run=run)
-        if ref is not None:
-            refs.append(ref)
-    why = f" The last step timed out after {timed_out[-1]} s." if timed_out else ""
-    if not refs or (resumed and len(refs) < len(windows)):
-        # On resume a missing clip would make new points incomparable with saved ones.
-        raise _Abort(["The reference clips could not be extracted from the source." + why])
-    if len(refs) < len(windows):
-        return refs, [f"Only {len(refs)} of {len(windows)} test clips could be extracted." + why]
-    return refs, []
+class References:
+    """The reference clips of one video: extracted on first use, shared between presets."""
+
+    def __init__(self, info: VideoInfo, spec: EncoderSpec, s: Settings, run=run_cmd):
+        self.info, self.spec, self.s, self.run = info, spec, s, run
+        self.folder: Path | None = None
+        self._own_base: Path | None = None
+        self._chosen: list[ClipWindow] | None = None
+        self._clips: dict[int, RefClip] = {}
+
+    def get(self, windows: list[ClipWindow] | None) -> tuple[list[RefClip], list[str]]:
+        """Reference clips plus warnings. `windows` is None for a new analysis."""
+        resumed = windows is not None
+        if not resumed:
+            if self._chosen is None:
+                self._chosen = choose_windows(read_packets(self.info, self.s, run=self.run),
+                                              self.info, self.s)
+            windows = self._chosen
+        if self.folder is None:
+            if not self.s.workdir:
+                self._own_base = Path(tempfile.mkdtemp(prefix="vqa_"))
+            self.folder = _video_folder(self.s.workdir or self._own_base, self.spec)
+        run, timed_out = _watch(self.run)
+        refs = []
+        for window in windows:
+            if window.index not in self._clips:
+                clip_folder = self.folder / f"clip{window.index:02d}"
+                clip_folder.mkdir(exist_ok=True)
+                ref = extract_reference(self.info, window, clip_folder, self.s, run=run)
+                if ref is None:
+                    continue
+                self._clips[window.index] = ref
+            refs.append(self._clips[window.index])
+        why = f" The last step timed out after {timed_out[-1]} s." if timed_out else ""
+        if not refs or (resumed and len(refs) < len(windows)):
+            # On resume a missing clip would make new points incomparable with saved ones.
+            raise _Abort(["The reference clips could not be extracted from the source." + why])
+        if len(refs) < len(windows):
+            return refs, [f"Only {len(refs)} of {len(windows)} test clips could be extracted."
+                          + why]
+        return refs, []
+
+    def close(self) -> None:
+        for temporary in (self.folder, self._own_base):
+            if temporary:
+                shutil.rmtree(temporary, ignore_errors=True)
+        self.folder = self._own_base = None
+        self._clips = {}
 
 
 def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Settings,
                   backend: str, on_point: Callable[[SweepPoint], None] | None = None,
-                  run=run_cmd) -> VideoResult:
-    """Search for the optimum, saving after every point so a rerun continues from there."""
+                  run=run_cmd, refs: References | None = None) -> VideoResult:
+    """Search for the optimum, saving after every point so a rerun continues from there.
+
+    Pass `refs` to share reference clips between analyses; the caller then closes it."""
     preset = preset or spec.default_preset
     key = fingerprint(info, spec, preset, s, backend)
     saved = load_results(s.results_path)
@@ -206,9 +236,8 @@ def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Set
                           ["The analysis was interrupted before it finished."]),
         recommended_cmd=None, est_full_bytes=None, fingerprint=key,
         settings={**{name: getattr(s, name) for name in _RESULT_SETTINGS}, "backend": backend})
-    own_base = None if s.workdir else Path(tempfile.mkdtemp(prefix="vqa_"))
-    folder = None
-    refs: list[RefClip] = []
+    references = refs or References(info, spec, s, run=run)
+    clips: list[RefClip] = []
     # Clips dropped in an earlier run are still missing from its points.
     clip_warnings = [w for w in previous.decision.warnings if "test clips" in w] if previous else []
     result.decision.warnings += clip_warnings
@@ -222,21 +251,21 @@ def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Set
         save_results(list(saved.values()), s.results_path)
 
     def evaluate(c: int) -> SweepPoint:
-        nonlocal folder, refs, clip_warnings, measured
+        nonlocal clips, clip_warnings, measured
         if c in cache:
             result.points.append(cache[c])
             return cache[c]
-        if not refs:
-            folder = _video_folder(s.workdir or own_base, spec)
-            refs, new_warnings = _references(info, s, folder, result.windows or None, run)
+        if not clips:
+            clips, new_warnings = references.get(result.windows or None)
             if new_warnings:
                 clip_warnings = new_warnings
                 result.decision.warnings += new_warnings
-            result.windows = [ref.window for ref in refs]
-            problems = preflight(refs[0], info, s, refs[0].path.parent, backend, run=run)
+            result.windows = [ref.window for ref in clips]
+            problems = preflight(clips[0], info, s, clips[0].path.parent, backend, run=run)
             if problems:
                 raise _Abort(problems)
-        point = evaluate_point(spec, preset, c_to_q(spec, c), refs, info, s, folder, backend,
+        point = evaluate_point(spec, preset, c_to_q(spec, c), clips, info, s, references.folder,
+                               backend,
                                check_alignment=measured == 0, run=run)
         measured += 1
         result.points.append(point)
@@ -253,9 +282,8 @@ def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Set
             save()
         return result
     finally:
-        for temporary in (folder, own_base):
-            if temporary:
-                shutil.rmtree(temporary, ignore_errors=True)
+        if refs is None:
+            references.close()
     result.decision = decide(result.points, spec, info, s)
     result.decision.warnings += clip_warnings
     save()

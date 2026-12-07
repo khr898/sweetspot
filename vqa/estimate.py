@@ -1,4 +1,6 @@
 """What the recommendation means in practice: final size and the command to run."""
+import json
+
 from . import encoders
 from .encoders.base import build_encode_cmd
 from .ffmpeg import join_command
@@ -30,3 +32,28 @@ def recommended_command(result: VideoResult) -> str | None:
     return join_command(build_encode_cmd(
         encoders.get(result.encoder_key), source, target, result.decision.optimal_q,
         result.preset, result.video, for_user=True))
+
+
+def comparisons(results: list[VideoResult]) -> list[list[VideoResult]]:
+    """Results that differ only in preset: same file, encoder and measurement settings."""
+    groups: dict[tuple, list[VideoResult]] = {}
+    for result in results:
+        key = (result.video.path, result.video.size_bytes, result.encoder_key,
+               json.dumps(result.settings, sort_keys=True))
+        groups.setdefault(key, []).append(result)
+    return [group for group in groups.values() if len({r.preset for r in group}) > 1]
+
+
+def recommended_preset(group: list[VideoResult]) -> VideoResult | None:
+    """The smallest; among those within 3 % of the smallest, the fastest to encode."""
+    usable = [r for r in group if optimum_point(r) is not None]
+    if not usable:
+        return None
+    estimated = all(r.est_full_bytes is not None for r in usable)
+
+    def size(r):
+        return r.est_full_bytes if estimated else optimum_point(r).bitrate_kbps
+
+    smallest = min(size(r) for r in usable)
+    close = [r for r in usable if size(r) <= smallest * 1.03]
+    return max(close, key=lambda r: optimum_point(r).encode_fps)
