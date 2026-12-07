@@ -153,6 +153,7 @@ def load_results(path: Path) -> dict[str, VideoResult]:
 
 def _video_folder(base: Path, spec: EncoderSpec) -> Path:
     """A fresh folder named by number and encoder, never by the user's file name."""
+    base = base.resolve()           # every command may run with another cwd
     base.mkdir(parents=True, exist_ok=True)
     for number in itertools.count(1):
         folder = base / f"v{number:03d}_{spec.key}"

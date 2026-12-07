@@ -77,3 +77,15 @@ def test_detection_uses_the_fastest_preset(tmp_path):
     check(tmp_path, run)
     encodes = [cmd for cmd in seen if "libx264" in cmd]
     assert [cmd[cmd.index("-preset") + 1] for cmd in encodes] == ["veryfast", "veryfast"]
+
+
+def test_reason_prefers_the_encoders_own_message(tmp_path):
+    stderr = ("[libx264 @ 0x7f] Cannot create compression session: -12908\n"
+              "[libx264 @ 0x7f] The hardware encoder may be busy, or not supported.\n"
+              "[vost#0:0 @ 0x1] Task finished with error\nConversion failed!\n")
+
+    def run(cmd, timeout, cwd=None):
+        Path(cmd[-1]).write_bytes(b"x")
+        return CmdResult(1 if "libx264" in cmd else 0, "", stderr, False, 0.1)
+
+    assert check(tmp_path, run).reason == "The hardware encoder may be busy, or not supported."

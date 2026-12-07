@@ -28,9 +28,12 @@ def _test_info(path: Path) -> VideoInfo:
         video_bitrate_kbps=0.0, video_bytes=0, size_bytes=0)
 
 
-def _last_line(text: str) -> str:
+def _reason(text: str, encoder_name: str) -> str:
+    """The encoder's own last message; ffmpeg's closing "Conversion failed!" says nothing."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    return lines[-1] if lines else "the test encode failed"
+    own = [line.split("] ", 1)[1] for line in lines
+           if line.startswith(f"[{encoder_name} @") and "] " in line]
+    return (own or lines or ["the test encode failed"])[-1]
 
 
 def _test_clip(workdir: Path, run) -> Path | None:
@@ -60,7 +63,7 @@ def _check(spec: EncoderSpec, workdir: Path, s_timeout: int, run, listed) -> Enc
         result = run(build_encode_cmd(spec, clip, out, c_to_q(spec, c), preset, _test_info(clip)),
                      timeout=s_timeout)
         if result.returncode != 0 or not out.is_file():
-            return EncoderStatus(spec.key, False, _last_line(result.stderr), None)
+            return EncoderStatus(spec.key, False, _reason(result.stderr, spec.ffmpeg_name), None)
         sizes.append(out.stat().st_size)
         out.unlink()
 
