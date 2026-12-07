@@ -1,5 +1,6 @@
 """Shared fixtures. Videos are generated at test time and never committed."""
 import shutil
+import sys
 import subprocess
 import tempfile
 from pathlib import Path
@@ -151,7 +152,8 @@ def fx_cover(fixture_dir, fx_sdr):
 
 @pytest.fixture(scope="session")
 def fx_weird_name(fixture_dir, fx_sdr):
-    path = fixture_dir / "we:ird, 'na[me]=.mp4"
+    colon = " " if sys.platform == "win32" else ":"      # Windows names cannot hold one
+    path = fixture_dir / f"we{colon}ird, 'na[me]=.mp4"
     shutil.copy(fx_sdr, path)
     return path
 

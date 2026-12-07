@@ -172,7 +172,7 @@ class References:
         self.folder: Path | None = None
         self._own_base: Path | None = None
         self._chosen: list[ClipWindow] | None = None
-        self._clips: dict[int, RefClip] = {}
+        self._clips: dict[tuple[float, float], RefClip] = {}
 
     def get(self, windows: list[ClipWindow] | None) -> tuple[list[RefClip], list[str]]:
         """Reference clips plus warnings. `windows` is None for a new analysis."""
@@ -189,14 +189,15 @@ class References:
         run, timed_out = _watch(self.run)
         refs = []
         for window in windows:
-            if window.index not in self._clips:
-                clip_folder = self.folder / f"clip{window.index:02d}"
-                clip_folder.mkdir(exist_ok=True)
-                ref = extract_reference(self.info, window, clip_folder, self.s, run=run)
+            # Keyed by the stretch itself: two analyses may number different stretches alike.
+            key = (window.start, window.duration)
+            if key not in self._clips:
+                ref = extract_reference(self.info, window, self._clip_folder(window), self.s,
+                                        run=run)
                 if ref is None:
                     continue
-                self._clips[window.index] = ref
-            refs.append(self._clips[window.index])
+                self._clips[key] = ref
+            refs.append(dataclasses.replace(self._clips[key], window=window))
         why = f" The last step timed out after {timed_out[-1]} s." if timed_out else ""
         if not refs or (resumed and len(refs) < len(windows)):
             # On resume a missing clip would make new points incomparable with saved ones.
@@ -205,6 +206,16 @@ class References:
             return refs, [f"Only {len(refs)} of {len(windows)} test clips could be extracted."
                           + why]
         return refs, []
+
+    def _clip_folder(self, window: ClipWindow) -> Path:
+        """clip00 and so on; a second stretch with the same number gets its own folder."""
+        taken = {ref.path.parent for ref in self._clips.values()}
+        for extra in itertools.count():
+            suffix = f"_{extra}" if extra else ""
+            folder = self.folder / f"clip{window.index:02d}{suffix}"
+            if folder not in taken:
+                folder.mkdir(exist_ok=True)
+                return folder
 
     def close(self) -> None:
         for temporary in (self.folder, self._own_base):
@@ -235,7 +246,8 @@ def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Set
         decision=Decision(None, "failed", "low",
                           ["The analysis was interrupted before it finished."]),
         recommended_cmd=None, est_full_bytes=None, fingerprint=key,
-        settings={**{name: getattr(s, name) for name in _RESULT_SETTINGS}, "backend": backend})
+        settings={**{name: getattr(s, name) for name in _RESULT_SETTINGS}, "backend": backend,
+                  "source_mtime_ns": info.path.stat().st_mtime_ns})
     references = refs or References(info, spec, s, run=run)
     clips: list[RefClip] = []
     # Clips dropped in an earlier run are still missing from its points.

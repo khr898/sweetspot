@@ -41,12 +41,13 @@ def test_bad_values_are_usage_errors(argv):
 
 
 def test_discover_resolves_files_and_folders(tmp_path, monkeypatch):
-    for name in ("b.MKV", "a.mp4", "notes.txt", "we:ird.mov"):
+    odd = "we ird.mov" if sys.platform == "win32" else "we:ird.mov"
+    for name in ("b.MKV", "a.mp4", "notes.txt", odd):
         (tmp_path / name).write_bytes(b"x")
     monkeypatch.chdir(tmp_path)
-    assert [p.name for p in cli.discover([])] == ["a.mp4", "b.MKV", "we:ird.mov"]
-    got = cli.discover(["we:ird.mov", "a.mp4"])
-    assert got == [tmp_path.resolve() / "we:ird.mov", tmp_path.resolve() / "a.mp4"]
+    assert [p.name for p in cli.discover([])] == ["a.mp4", "b.MKV", odd]
+    got = cli.discover([odd, "a.mp4"])
+    assert got == [tmp_path.resolve() / odd, tmp_path.resolve() / "a.mp4"]
     assert all(p.is_absolute() for p in got)
     with pytest.raises(cli.UsageError):
         cli.discover(["nothing.mp4"])

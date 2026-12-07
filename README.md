@@ -129,6 +129,10 @@ The main video, all audio and all subtitles, copied unchanged (MP4 text subtitle
 converted to SRT). Cover art and data tracks are not copied. The output is an `.mkv` next
 to the source.
 
+On Windows the command is quoted for Command Prompt and PowerShell, but has not been tried
+on a Windows machine. If a file name contains `%`, `$` or a backtick, check the command
+before running it, or rename the file.
+
 ## Self-test
 
 Checks measurement and every usable encoder on your machine against known answers:

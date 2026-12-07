@@ -1,12 +1,14 @@
-"""S1: a real run on the standard fixture."""
+"""S1 and S3: real runs."""
 from dataclasses import replace
+from html import escape
+from pathlib import Path
 
 import pytest
 
-from vqa import encoders
+from vqa import cli, encoders
 from vqa.config import Settings
 from vqa.ffmpeg import vmaf_backend
-from vqa.pipeline import analyse_video
+from vqa.pipeline import analyse_video, load_results
 from vqa.probe import probe_video
 
 pytestmark = [pytest.mark.slow, pytest.mark.ffmpeg, pytest.mark.vmaf, pytest.mark.enc_x264]
@@ -26,3 +28,22 @@ def test_s1_full_run(fx_sdr, tmp_path):
 
     again = analyse_video(info, spec, None, replace(settings, resume=False), vmaf_backend())
     assert again.decision.optimal_q == first.decision.optimal_q
+
+    assert list(load_results(settings.results_path)), "the results file is written"
+    assert cli.main(["--report-only", "--results", str(settings.results_path),
+                     "--report", str(tmp_path / "report.html")]) == 0
+    assert escape(info.path.name) in (tmp_path / "report.html").read_text()
+
+
+@pytest.mark.parametrize("fixture", ["fx_weird_name", "fx_short", "fx_vfr", "fx_10bit",
+                                     "fx_static"])
+def test_s3_awkward_files_give_a_result_or_a_reason(request, fixture, tmp_path, monkeypatch):
+    video = request.getfixturevalue(fixture)
+    monkeypatch.chdir(tmp_path)
+    code = cli.main([str(video), "--encoder", "x264", "--preset", "x264=veryfast", "--yes"])
+    assert code in (0, 1)
+    (result,) = load_results(Path("vqa_results.json")).values()
+    assert result.metric == "vmaf"
+    assert all(clip.metric == "vmaf" for p in result.points for clip in p.clips)
+    assert result.decision.optimal_q is not None or result.decision.warnings
+    assert escape(video.name) in Path("video_quality_report.html").read_text()

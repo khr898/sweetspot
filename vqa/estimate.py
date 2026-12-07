@@ -35,11 +35,12 @@ def recommended_command(result: VideoResult) -> str | None:
 
 
 def comparisons(results: list[VideoResult]) -> list[list[VideoResult]]:
-    """Results that differ only in preset: same file, encoder and measurement settings."""
+    """Results that differ only in preset: same file, encoder, settings and test clips."""
     groups: dict[tuple, list[VideoResult]] = {}
     for result in results:
         key = (result.video.path, result.video.size_bytes, result.encoder_key,
-               json.dumps(result.settings, sort_keys=True))
+               json.dumps(result.settings, sort_keys=True),
+               tuple((w.start, w.duration) for w in result.windows))
         groups.setdefault(key, []).append(result)
     return [group for group in groups.values() if len({r.preset for r in group}) > 1]
 

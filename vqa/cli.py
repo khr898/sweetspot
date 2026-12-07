@@ -252,9 +252,24 @@ def _complete(result, s: Settings):
     result.est_full_bytes = estimate_full_bytes(result)
     result.recommended_cmd = recommended_command(result)
     saved = load_results(s.results_path)
-    saved[result.fingerprint] = result
-    save_results(list(saved.values()), s.results_path)
+    kept = saved.get(result.fingerprint)
+    # A rerun that could not measure must not erase readings an earlier run saved.
+    lost = (result.decision.status == "failed" and kept is not None
+            and len(kept.points) > len(result.points))
+    if not lost:
+        saved[result.fingerprint] = result
+        save_results(list(saved.values()), s.results_path)
     return result
+
+
+def _is_stale(result) -> bool:
+    """The file measured is no longer there as it was."""
+    try:
+        stat = result.video.path.stat()
+    except OSError:
+        return True
+    measured = result.settings.get("source_mtime_ns")
+    return stat.st_size != result.video.size_bytes or measured not in (None, stat.st_mtime_ns)
 
 
 def _write_report(s: Settings) -> bool:
@@ -267,7 +282,8 @@ def _write_report(s: Settings) -> bool:
     if not saved:
         return False
     written = datetime.fromtimestamp(s.results_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
-    s.report_path.write_text(build_report(list(saved.values()), written), encoding="utf-8")
+    stale = {key for key, result in saved.items() if _is_stale(result)}
+    s.report_path.write_text(build_report(list(saved.values()), written, stale), encoding="utf-8")
     _say(f"\nReport: {s.report_path.resolve()}")
     return True
 

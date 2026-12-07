@@ -49,7 +49,7 @@ def _saving_words(result: VideoResult) -> str:
     return f"About {fmt_bytes(result.est_full_bytes)} ({words}), video only."
 
 
-def _verdict(result: VideoResult) -> str:
+def _verdict(result: VideoResult, stale: bool) -> str:
     spec = encoders.get(result.encoder_key)
     decision = result.decision
     parts = [f'<div class="file">{escape(result.video.path.name)} &middot; '
@@ -66,6 +66,10 @@ def _verdict(result: VideoResult) -> str:
             f"<div>{_saving_words(result)}</div>"
             "<div>Before encoding a whole library, compare source and result side by side "
             "once.</div>")
+    if stale:
+        parts.append('<div class="banner">The source file has changed or moved since this was '
+                     "measured. These readings belong to the earlier file; run the analysis "
+                     "again.</div>")
     if result.metric == "ssim":
         parts.append('<div class="banner">Low confidence: VMAF was not available, so these '
                      "readings are SSIM only.</div>")
@@ -75,7 +79,7 @@ def _verdict(result: VideoResult) -> str:
     if decision.warnings:
         items = "".join(f"<li>{escape(warning)}</li>" for warning in decision.warnings)
         parts.append(f"<ul>{items}</ul>")
-    if result.recommended_cmd:
+    if result.recommended_cmd and not stale:
         parts.append(f"<pre>{escape(result.recommended_cmd)}</pre>"
                      f'<button onclick="{_COPY}">Copy command</button>'
                      f'<div class="file">{COMMAND_NOTE}</div>')
@@ -180,7 +184,8 @@ def _comparison(group: list[VideoResult]) -> str:
             f'<div class="scroll"><table><tr>{head}</tr>{rows}</table></div></section>')
 
 
-def build_report(results: list[VideoResult], written: str) -> str:
+def build_report(results: list[VideoResult], written: str,
+                 stale: set[str] = frozenset()) -> str:
     details = "".join(
         f"<h2>{escape(r.video.path.name)} &middot; {escape(encoders.get(r.encoder_key).label)}</h2>"
         f'<section class="card">{_charts(r, number)}{_clip_table(r)}</section>'
@@ -192,6 +197,6 @@ def build_report(results: list[VideoResult], written: str) -> str:
         f"<title>Video quality report</title><style>{_STYLE}</style>"
         f"<script>{get_plotlyjs()}</script></head><body><h1>Video quality report</h1>"
         f"{''.join(_comparison(g) for g in comparisons(results))}"
-        f"{''.join(_verdict(r) for r in results)}{details}"
+        f"{''.join(_verdict(r, r.fingerprint in stale) for r in results)}{details}"
         f"<footer>vqa {__version__}. Results saved {escape(written)}.<br>{footer}</footer>"
         "</body></html>")

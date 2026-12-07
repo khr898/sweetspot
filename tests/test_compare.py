@@ -163,7 +163,7 @@ def test_compared_encoder_is_added_to_the_chosen_ones(world):
 def test_two_real_presets(fx_sdr, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("COLUMNS", "200")
     monkeypatch.chdir(tmp_path)
-    assert cli.main([str(fx_sdr), "--compare-presets", "x264=fast,veryfast", "--yes"]) == 0
+    assert cli.main([str(fx_sdr), "--compare-presets", "x264=slow,fast", "--yes"]) == 0
     saved = list(load_results(Path("vqa_results.json")).values())
-    assert sorted(r.preset for r in saved) == ["fast", "veryfast"]
+    assert sorted(r.preset for r in saved) == ["fast", "slow"]
     assert capsys.readouterr().out.count("(recommended)") == 1

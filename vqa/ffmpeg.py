@@ -1,6 +1,7 @@
 """The only place that starts external processes."""
 import contextlib
 import functools
+import re
 import shlex
 import shutil
 import subprocess
@@ -110,6 +111,14 @@ def wait_ok(child: subprocess.Popen, timeout: float) -> bool:
         return False
 
 
+_PLAIN = re.compile(r"[A-Za-z0-9_.:=/\\-]+")
+
+
 def join_command(cmd: list[str]) -> str:
     """Quote a command so that it can be pasted into this system's shell."""
-    return subprocess.list2cmdline(cmd) if sys.platform == "win32" else shlex.join(cmd)
+    if sys.platform != "win32":
+        return shlex.join(cmd)
+    # list2cmdline quotes only spaces, which leaves &, ^, ( and friends to the shell.
+    parts = (subprocess.list2cmdline([part]) for part in cmd)
+    return " ".join(part if _PLAIN.fullmatch(part) or part.startswith('"') else f'"{part}"'
+                    for part in parts)
