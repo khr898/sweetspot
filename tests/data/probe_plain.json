@@ -1,0 +1,31 @@
+{
+ "streams": [
+  {
+   "index": 0,
+   "codec_type": "video",
+   "codec_name": "h264",
+   "width": 1920,
+   "height": 1080,
+   "pix_fmt": "yuv420p",
+   "r_frame_rate": "30000/1001",
+   "avg_frame_rate": "30000/1001",
+   "field_order": "progressive",
+   "bit_rate": "8000000",
+   "bits_per_raw_sample": "8",
+   "disposition": {
+    "attached_pic": 0
+   }
+  },
+  {
+   "index": 1,
+   "codec_type": "audio",
+   "codec_name": "aac",
+   "bit_rate": "192000"
+  }
+ ],
+ "format": {
+  "duration": "10.000000",
+  "size": "10300000",
+  "bit_rate": "8240000"
+ }
+}

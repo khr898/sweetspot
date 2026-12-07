@@ -1,0 +1,26 @@
+{
+ "streams": [
+  {
+   "index": 0,
+   "codec_type": "video",
+   "codec_name": "h264",
+   "width": 1920,
+   "height": 1080,
+   "pix_fmt": "yuv420p",
+   "r_frame_rate": "30000/1001",
+   "avg_frame_rate": "30000/1001",
+   "field_order": "progressive",
+   "bit_rate": "N/A",
+   "bits_per_raw_sample": "8",
+   "disposition": {
+    "attached_pic": 0
+   },
+   "duration": "12.5"
+  }
+ ],
+ "format": {
+  "duration": "N/A",
+  "size": "N/A",
+  "bit_rate": "N/A"
+ }
+}
