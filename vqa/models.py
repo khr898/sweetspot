@@ -103,3 +103,4 @@ class VideoResult:
     decision: Decision
     recommended_cmd: str | None
     est_full_bytes: int | None
+    fingerprint: str = ""        # identifies the file and settings, for resume

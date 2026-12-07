@@ -1,0 +1,260 @@
+"""Run one analysis: reference clips, test encodes, scores, search, saved results."""
+import dataclasses
+import hashlib
+import itertools
+import json
+import os
+import shutil
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+
+from .clips import count_frames, duration_of, extract_reference
+from .config import Settings, timeouts
+from .decision import aggregate, decide, point_passes
+from .encoders.base import EncoderSpec, build_encode_cmd, c_bounds, c_to_q, q_to_c
+from .ffmpeg import run_cmd
+from .integrity import alignment_offset, preflight
+from .metrics import measure, metric_geometry
+from .models import (ClipScore, ClipWindow, Decision, EncodedClip, RefClip, SweepPoint,
+                     VideoInfo, VideoResult)
+from .sampling import choose_windows, read_packets
+from .search import find_optimum
+
+_SCHEMA = 1
+# Settings that change what is measured or how a point is judged.
+_RESULT_SETTINGS = ("target_vmaf", "low_margin", "ssim_target", "clip_duration", "num_clips",
+                    "hard_fraction", "upscaled_source")
+
+
+class _Abort(Exception):
+    """No trustworthy measurement is possible; the messages say why."""
+
+    def __init__(self, problems: list[str]):
+        super().__init__(" ".join(problems))
+        self.problems = problems
+
+
+def _watch(run):
+    """Wrap `run` and remember the time limit of any step that timed out."""
+    timed_out: list[int] = []
+
+    def watched(cmd, timeout, cwd=None):
+        result = run(cmd, timeout=timeout, cwd=cwd)
+        if result.timed_out:
+            timed_out.append(timeout)
+        return result
+
+    return watched, timed_out
+
+
+def _last_line(text: str) -> str:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else "no error message"
+
+
+def _test_clip(spec, preset, q, ref: RefClip, info, s, backend, check_alignment, run):
+    """(score, encoded, problem) for one clip. Exactly one of score / problem is None."""
+    run, timed_out = _watch(run)
+    folder = ref.path.parent
+    out = folder / "enc.mkv"
+    out.unlink(missing_ok=True)
+    limits = timeouts(info.width, info.height, s)
+    limit = limits["encode_hw" if spec.is_hardware else "encode_sw"]
+    try:
+        done = run(build_encode_cmd(spec, ref.path, out, q, preset, info), timeout=limit)
+        if done.timed_out:
+            return None, None, f"the encode timed out after {limit} s"
+        if done.returncode != 0 or not out.is_file():
+            return None, None, f"the encode failed ({_last_line(done.stderr)})"
+        encoded = EncodedClip(out, out.stat().st_size, duration_of(out, run),
+                              count_frames(out, run), done.seconds)
+        if encoded.frames != ref.frames:
+            return None, None, (f"frame count differs (encode {encoded.frames}, "
+                                f"reference {ref.frames})")
+        if check_alignment and alignment_offset(ref, encoded, folder, limits["metric"], run) \
+                not in (0, None):
+            return None, None, "frame alignment is off by one frame"
+        score = None
+        for _attempt in range(2):
+            score = measure(ref, encoded, info, s, folder, backend, run=run)
+            if score is not None:
+                return score, encoded, None
+        if timed_out:
+            return None, None, f"the measurement timed out after {timed_out[-1]} s"
+        return None, None, "the encode could not be measured"
+    finally:
+        out.unlink(missing_ok=True)
+
+
+def evaluate_point(spec: EncoderSpec, preset: str | None, q: int, refs: list[RefClip],
+                   info: VideoInfo, s: Settings, workdir: Path, backend: str,
+                   check_alignment: bool = False, run=run_cmd) -> SweepPoint:
+    """Encode and score every clip at one quality value. Any failure invalidates the point."""
+    scores, encodes = [], []
+    for number, ref in enumerate(refs, 1):
+        score, encoded, problem = _test_clip(spec, preset, q, ref, info, s, backend,
+                                             check_alignment, run)
+        if problem:
+            point = aggregate(q, q_to_c(spec, q), [None], [], s)
+            point.invalid_reason = f"clip {number}: {problem}"
+            return point
+        scores.append(score)
+        encodes.append(encoded)
+    point = aggregate(q, q_to_c(spec, q), scores, encodes, s)
+    point.passed = point_passes(point, s)
+    return point
+
+
+def fingerprint(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Settings,
+                backend: str) -> str:
+    stat = info.path.stat()
+    facts = [str(info.path.resolve()), stat.st_size, stat.st_mtime_ns, spec.key,
+             preset or spec.default_preset, backend,
+             *(getattr(s, name) for name in _RESULT_SETTINGS)]
+    return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
+
+
+def to_json(result: VideoResult) -> dict:
+    data = dataclasses.asdict(result)
+    data["video"]["path"] = str(result.video.path)
+    return data
+
+
+def from_json(data: dict) -> VideoResult:
+    video = VideoInfo(**{**data["video"], "path": Path(data["video"]["path"])})
+    points = [SweepPoint(**{**p, "clips": [ClipScore(**c) for c in p["clips"]]})
+              for p in data["points"]]
+    return VideoResult(**{**data, "video": video,
+                          "windows": [ClipWindow(**w) for w in data["windows"]],
+                          "points": points, "decision": Decision(**data["decision"])})
+
+
+def save_results(results: list[VideoResult], path: Path) -> None:
+    """Atomic: an interrupted write never damages the file already there."""
+    data = {"schema": _SCHEMA, "results": {r.fingerprint: to_json(r) for r in results}}
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(data, indent=1))
+    os.replace(temporary, path)
+
+
+def load_results(path: Path) -> dict[str, VideoResult]:
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+        if data["schema"] != _SCHEMA:
+            raise ValueError(f"unknown schema version {data['schema']}")
+        return {key: from_json(value) for key, value in data["results"].items()}
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError(f"{path} is not a results file this version can read ({error}). "
+                         "Move it away or use --results to choose another file.") from error
+
+
+def _video_folder(base: Path, spec: EncoderSpec) -> Path:
+    """A fresh folder named by number and encoder, never by the user's file name."""
+    base.mkdir(parents=True, exist_ok=True)
+    for number in itertools.count(1):
+        folder = base / f"v{number:03d}_{spec.key}"
+        try:
+            folder.mkdir()
+            return folder
+        except FileExistsError:
+            continue
+
+
+def _references(info, s, folder, windows, run) -> tuple[list[RefClip], list[str]]:
+    """Reference clips plus warnings. `windows` is None for a new analysis."""
+    resumed = windows is not None
+    if not resumed:
+        windows = choose_windows(read_packets(info, s, run=run), info, s)
+    run, timed_out = _watch(run)
+    refs = []
+    for window in windows:
+        clip_folder = folder / f"clip{window.index:02d}"
+        clip_folder.mkdir()
+        ref = extract_reference(info, window, clip_folder, s, run=run)
+        if ref is not None:
+            refs.append(ref)
+    why = f" The last step timed out after {timed_out[-1]} s." if timed_out else ""
+    if not refs or (resumed and len(refs) < len(windows)):
+        # On resume a missing clip would make new points incomparable with saved ones.
+        raise _Abort(["The reference clips could not be extracted from the source." + why])
+    if len(refs) < len(windows):
+        return refs, [f"Only {len(refs)} of {len(windows)} test clips could be extracted." + why]
+    return refs, []
+
+
+def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Settings,
+                  backend: str, on_point: Callable[[SweepPoint], None] | None = None,
+                  run=run_cmd) -> VideoResult:
+    """Search for the optimum, saving after every point so a rerun continues from there."""
+    preset = preset or spec.default_preset
+    key = fingerprint(info, spec, preset, s, backend)
+    saved = load_results(s.results_path)
+    previous = saved.get(key) if s.resume else None
+    # Invalid points are measured again: the cause (a timeout, a full disk) may be gone.
+    cache = {p.c: p for p in previous.points if p.valid} if previous else {}
+
+    result = VideoResult(
+        video=info, encoder_key=spec.key, preset=preset,
+        metric="ssim" if backend == "none" else "vmaf",
+        model=None if backend == "none" else metric_geometry(info.width, info.height, s)[2],
+        windows=previous.windows if previous else [], points=[],
+        decision=Decision(None, "failed", "low",
+                          ["The analysis was interrupted before it finished."]),
+        recommended_cmd=None, est_full_bytes=None, fingerprint=key)
+    own_base = None if s.workdir else Path(tempfile.mkdtemp(prefix="vqa_"))
+    folder = None
+    refs: list[RefClip] = []
+    # Clips dropped in an earlier run are still missing from its points.
+    clip_warnings = [w for w in previous.decision.warnings if "test clips" in w] if previous else []
+    result.decision.warnings += clip_warnings
+    measured = 0
+
+    def save():
+        # Saved points not yet replayed must survive another interruption.
+        done = {p.c for p in result.points}
+        pending = [p for c, p in cache.items() if c not in done]
+        saved[key] = dataclasses.replace(result, points=result.points + pending)
+        save_results(list(saved.values()), s.results_path)
+
+    def evaluate(c: int) -> SweepPoint:
+        nonlocal folder, refs, clip_warnings, measured
+        if c in cache:
+            result.points.append(cache[c])
+            return cache[c]
+        if not refs:
+            folder = _video_folder(s.workdir or own_base, spec)
+            refs, new_warnings = _references(info, s, folder, result.windows or None, run)
+            if new_warnings:
+                clip_warnings = new_warnings
+                result.decision.warnings += new_warnings
+            result.windows = [ref.window for ref in refs]
+            problems = preflight(refs[0], info, s, refs[0].path.parent, backend, run=run)
+            if problems:
+                raise _Abort(problems)
+        point = evaluate_point(spec, preset, c_to_q(spec, c), refs, info, s, folder, backend,
+                               check_alignment=measured == 0, run=run)
+        measured += 1
+        result.points.append(point)
+        save()
+        if on_point:
+            on_point(point)
+        return point
+
+    try:
+        find_optimum(*c_bounds(spec), evaluate)
+    except _Abort as abort:
+        result.decision = Decision(None, "failed", "low", abort.problems)
+        if previous is None:                  # never overwrite points saved earlier
+            save()
+        return result
+    finally:
+        for temporary in (folder, own_base):
+            if temporary:
+                shutil.rmtree(temporary, ignore_errors=True)
+    result.decision = decide(result.points, spec, info, s)
+    result.decision.warnings += clip_warnings
+    save()
+    return result
