@@ -73,6 +73,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--list-encoders", action="store_true", help="what is usable on this machine")
     p.add_argument("--report-only", action="store_true",
                    help="rebuild the HTML report from the results file")
+    p.add_argument("--self-test", action="store_true",
+                   help="known-answer checks on this machine's tools and encoders")
+    p.add_argument("--json", type=Path, metavar="FILE", help="with --self-test: save the results")
     p.add_argument("--yes", action="store_true", help="no questions; use the defaults")
     p.add_argument("--no-verify", action="store_true", help="skip the verification encode")
     p.add_argument("--verify-seconds", type=_number(1, 1e9), metavar="S")
@@ -266,6 +269,9 @@ def _run(args: argparse.Namespace) -> int:
     if args.list_encoders:
         _list_encoders(s)
         return 0
+    if args.self_test:
+        from . import selftest
+        return selftest.self_test(s, args.json)
 
     try:
         load_results(s.results_path)      # fail now, not after hours of encoding
