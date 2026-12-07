@@ -12,7 +12,7 @@ from .models import ClipWindow, VideoInfo
 
 def read_packets(info: VideoInfo, s: Settings, run=run_cmd) -> list[tuple[float, int]]:
     """(time from the start of the stream, size) for every video packet."""
-    result = run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+    result = run(["ffprobe", "-v", "error", "-select_streams", "V:0", "-show_entries",
                   "packet=pts_time,size", "-of", "csv=p=0", str(info.path)],
                  timeout=max(120, math.ceil(info.duration)))
     if result.returncode != 0:

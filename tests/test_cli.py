@@ -112,6 +112,14 @@ def test_unusable_choices_exit_2(world, capsys, argv, message):
     assert message in capsys.readouterr().out and world["runs"] == []
 
 
+def test_results_file_gets_the_command(world, capsys):
+    from vqa.pipeline import load_results
+    assert cli.main(["--yes"]) == 0
+    (saved,) = load_results(Path("vqa_results.json")).values()
+    assert saved.recommended_cmd.startswith("ffmpeg -y -i ")
+    assert saved.recommended_cmd in capsys.readouterr().out
+
+
 def test_no_result_exits_1(world):
     world["optimal"] = None
     assert cli.main(["--yes"]) == 1

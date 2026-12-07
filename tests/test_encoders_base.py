@@ -46,7 +46,8 @@ def test_command_for_the_user_keeps_audio_and_subtitles(key):
     name, q, middle = SOFTWARE[key]
     cmd = build_encode_cmd(encoders.get(key), Path("in.mkv"), Path("out.mkv"), q, None, SDR,
                            for_user=True)
-    assert cmd == ["ffmpeg", "-y", "-i", "in.mkv", "-map", "0", "-c:v", name, *middle,
+    assert cmd == ["ffmpeg", "-y", "-i", "in.mkv", "-map", "0:V:0", "-map", "0:a?",
+                   "-map", "0:s?", "-c:v", name, *middle,
                    "-pix_fmt", "yuv420p", "-c:a", "copy", "-c:s", "copy", "out.mkv"]
 
 

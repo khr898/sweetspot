@@ -9,8 +9,9 @@ from . import __version__, encoders
 from .clips import check_disk
 from .config import Settings
 from .encoders.detect import check_encoder
+from .estimate import estimate_full_bytes, recommended_command
 from .ffmpeg import keep_awake, tool, vmaf_backend
-from .pipeline import analyse_video, load_results
+from .pipeline import analyse_video, load_results, save_results
 from .probe import probe_video
 
 _VIDEO_SUFFIXES = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".ts", ".mts", ".m2ts",
@@ -223,17 +224,19 @@ def _describe(info) -> str:
             f"{info.video_bitrate_kbps:.0f} kbps  {info.codec}{extra}")
 
 
-def _point_line(point) -> None:
-    if not point.valid:
-        _say(f"    q={point.q}: no reading ({point.invalid_reason})")
-        return
-    verdict = "pass" if point.passed else "fail"
-    _say(f"    q={point.q}: mean {point.mean:.2f}, worst p5 {point.worst_p5:.2f}, "
-         f"{point.bitrate_kbps:.0f} kbps, {verdict}")
+def _complete(result, s: Settings):
+    """Add the size estimate and command, and keep them in the results file."""
+    result.est_full_bytes = estimate_full_bytes(result)
+    result.recommended_cmd = recommended_command(result)
+    saved = load_results(s.results_path)
+    saved[result.fingerprint] = result
+    save_results(list(saved.values()), s.results_path)
+    return result
 
 
 def _run(args: argparse.Namespace) -> int:
     _check_dependencies()
+    from .terminal import point_line, print_summary
     s = settings_from(args)
     for name in ("ffmpeg", "ffprobe"):
         if tool(name) is None:
@@ -294,25 +297,18 @@ def _run(args: argparse.Namespace) -> int:
             for info in videos:
                 for spec in specs:
                     _say(f"\n{info.path.name}: {spec.label}")
-                    result = analyse_video(info, spec, presets[spec.key], s, backend,
-                                           on_point=_point_line)
-                    results.append(result)
-                    _summarise(result, spec)
+                    result = analyse_video(
+                        info, spec, presets[spec.key], s, backend,
+                        on_point=lambda point: _say(point_line(point)))
+                    results.append(_complete(result, s))
     except KeyboardInterrupt:
         _say(f"\nInterrupted. Finished readings are saved in {s.results_path.resolve()}; "
              "run the same command again to continue.")
         return 130
+    finally:
+        if results:
+            print_summary(results)
     return 0 if any(r.decision.optimal_q is not None for r in results) else 1
-
-
-def _summarise(result, spec) -> None:
-    decision = result.decision
-    if decision.optimal_q is None:
-        _say(f"  No recommendation ({decision.status}).")
-    else:
-        _say(f"  Use {spec.q_label} {decision.optimal_q} (confidence: {decision.confidence}).")
-    for warning in decision.warnings:
-        _say(f"  - {warning}")
 
 
 def main(argv: list[str] | None = None) -> int:

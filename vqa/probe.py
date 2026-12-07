@@ -99,4 +99,6 @@ def probe_video(path: Path, run=run_cmd) -> VideoInfo | None:
         video_bitrate_kbps=kbps,
         video_bytes=int(kbps * 1000 / 8 * duration),
         size_bytes=int(size),
+        subtitle_codecs=[s.get("codec_name", "unknown") for s in streams
+                         if s.get("codec_type") == "subtitle"],
     )

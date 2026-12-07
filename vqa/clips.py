@@ -37,7 +37,7 @@ def extract_reference(info: VideoInfo, window: ClipWindow, out_dir: Path, s: Set
     work_fmt = "yuv420p" if info.bit_depth <= 8 else "yuv420p10le"
     out = out_dir / "ref.mkv"
     cmd = ["ffmpeg", "-y", "-ss", f"{window.start:.6f}", "-i", str(info.path),
-           "-t", f"{window.duration:.6f}", "-map", "0:v:0", "-an", "-sn", "-dn"]
+           "-t", f"{window.duration:.6f}", "-map", "0:V:0", "-an", "-sn", "-dn"]
     if info.is_interlaced:
         cmd += ["-vf", "bwdif=mode=send_frame"]
     cmd += ["-pix_fmt", work_fmt, "-fps_mode", "passthrough", "-c:v", "ffv1", "-level", "3"]

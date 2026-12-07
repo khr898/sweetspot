@@ -1,5 +1,5 @@
 """Data shared by all modules. Seconds are float, bytes int, bitrate kbps float."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -23,6 +23,7 @@ class VideoInfo:
     video_bitrate_kbps: float   # video stream only, 0.0 if unknown
     video_bytes: int            # video stream only, 0 if unknown
     size_bytes: int             # whole file
+    subtitle_codecs: list[str] = field(default_factory=list)  # in stream order
 
 
 @dataclass

@@ -1,6 +1,7 @@
 """The only place that starts external processes."""
 import contextlib
 import functools
+import shlex
 import shutil
 import subprocess
 import sys
@@ -99,3 +100,8 @@ def spawn(cmd: list[str], cwd: Path | None = None) -> subprocess.Popen:
     """Start a background writer (feeding a pipe); the caller must wait for or kill it."""
     return subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
+
+
+def join_command(cmd: list[str]) -> str:
+    """Quote a command so that it can be pasted into this system's shell."""
+    return subprocess.list2cmdline(cmd) if sys.platform == "win32" else shlex.join(cmd)

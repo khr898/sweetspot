@@ -53,8 +53,13 @@ def build_encode_cmd(spec: EncoderSpec, src: Path, dst: Path, q: int, preset: st
     ten_bit = info.bit_depth > 8 and spec.pix_fmt_10 is not None
     preset = preset or spec.default_preset
 
-    cmd = ["ffmpeg", "-y", "-i", str(src), "-map", "0" if for_user else "0:v:0",
-           "-c:v", spec.ffmpeg_name, *spec.quality_args(q)]
+    # "V" is video that is not cover art. Data and timecode tracks are not mapped:
+    # the output container rejects them.
+    maps = ("0:V:0", "0:a?", "0:s?") if for_user else ("0:v:0",)
+    cmd = ["ffmpeg", "-y", "-i", str(src)]
+    for stream in maps:
+        cmd += ["-map", stream]
+    cmd += ["-c:v", spec.ffmpeg_name, *spec.quality_args(q)]
     if preset is not None:
         cmd += spec.preset_args(preset)
     cmd += spec.extra_args
@@ -66,14 +71,23 @@ def build_encode_cmd(spec: EncoderSpec, src: Path, dst: Path, q: int, preset: st
         if value is not None:
             cmd += [option, value]
     if for_user:
+        if info.is_interlaced:             # the test clips were deinterlaced the same way
+            cmd += ["-vf", "bwdif=mode=send_frame"]
         cmd += ["-c:a", "copy", "-c:s", "copy"]
+        for index, codec in enumerate(info.subtitle_codecs):
+            if codec == "mov_text":        # MP4's text subtitles do not fit in MKV
+                cmd += [f"-c:s:{index}", "srt"]
     else:
         cmd += ["-fps_mode", "passthrough", "-an", "-sn"]
     return cmd + [str(dst)]
 
 
 def encode_warnings(spec: EncoderSpec, info: VideoInfo) -> list[str]:
+    warnings = []
     if info.bit_depth > 8 and spec.pix_fmt_10 is None:
-        return [f"Source is {info.bit_depth}-bit but {spec.label} is 8-bit only; "
-                "output will be 8-bit."]
-    return []
+        warnings.append(f"Source is {info.bit_depth}-bit but {spec.label} is 8-bit only; "
+                        "output will be 8-bit.")
+    if any(mark in info.pix_fmt for mark in ("422", "444", "rgb", "bgr", "gbr")):
+        warnings.append(f"The source colour format ({info.pix_fmt}) is reduced to 4:2:0. The "
+                        "score does not include the colour detail lost by that step.")
+    return warnings
