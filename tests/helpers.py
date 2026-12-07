@@ -62,3 +62,10 @@ def x264(source, target, crf, *extra):
     ffmpeg("-i", source, "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, *extra,
            "-fps_mode", "passthrough", target)
     return encoded_clip(target)
+
+
+def lossless_x264(source, target):
+    # -qp 0 alone: with -crf also present x264 uses CRF, which is lossy for 10-bit.
+    ffmpeg("-i", source, "-c:v", "libx264", "-preset", "veryfast", "-qp", "0",
+           "-fps_mode", "passthrough", target)
+    return encoded_clip(target)
