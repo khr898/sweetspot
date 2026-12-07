@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vqa"
+version = "2.0.0"
+description = "Find the smallest visually lossless encode of a video"
+requires-python = ">=3.10"
+dependencies = ["questionary", "plotly", "rich"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-cov"]
+
+[tool.setuptools.packages.find]
+include = ["vqa*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "ffmpeg: needs ffmpeg and ffprobe",
+    "vmaf: needs a VMAF backend",
+    "golden: needs the downloaded Netflix vectors",
+    "slow: full system test",
+    "enc_x264: needs libx264",
+    "enc_x265: needs libx265",
+    "enc_svtav1: needs libsvtav1",
+    "enc_aom: needs libaom-av1",
+    "enc_vp9: needs libvpx-vp9",
+    "enc_h264_vt: needs h264_videotoolbox",
+    "enc_hevc_vt: needs hevc_videotoolbox",
+    "enc_h264_nvenc: needs h264_nvenc",
+    "enc_hevc_nvenc: needs hevc_nvenc",
+    "enc_av1_nvenc: needs av1_nvenc",
+    "enc_h264_amf: needs h264_amf",
+    "enc_hevc_amf: needs hevc_amf",
+    "enc_av1_amf: needs av1_amf",
+    "enc_h264_qsv: needs h264_qsv",
+    "enc_hevc_qsv: needs hevc_qsv",
+    "enc_av1_qsv: needs av1_qsv",
+]
