@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from vqa.config import Settings
-from vqa.metrics import build_filter_graph, metric_geometry, parse_vmaf_log
+from vqa.metrics import _parse_ssim_log, build_filter_graph, metric_geometry, parse_vmaf_log
 
 DATA = Path(__file__).parent / "data"
 HD, UHD = "vmaf_v0.6.1", "vmaf_4k_v0.6.1"
@@ -101,3 +101,19 @@ def test_missing_log_is_rejected(tmp_path):
 def test_no_model_file_paths_in_the_package():
     for source in Path("vqa").rglob("*.py"):
         assert not re.search(r"model\s*=\s*path|\.pkl|/share/(model|libvmaf)", source.read_text()), source
+
+
+def test_the_ssim_log_is_read_on_the_same_0_to_100_scale(tmp_path):
+    log = tmp_path / "ssim.log"
+    log.write_text("n:1 Y:0.99 All:0.980000 (17.0)\nn:2 Y:0.99 All:0.990000 (20.0)\n")
+    score = _parse_ssim_log(log)
+    assert (score.metric, score.frames, round(score.mean, 2)) == ("ssim", 2, 98.5)
+
+
+@pytest.mark.parametrize("text", [None, "", "no scores here\n"])
+def test_a_missing_or_empty_ssim_log_is_not_a_score(tmp_path, text):
+    log = tmp_path / "ssim.log"
+    if text is not None:
+        log.write_text(text)
+    with pytest.raises(ValueError):
+        _parse_ssim_log(log)

@@ -102,6 +102,14 @@ def spawn(cmd: list[str], cwd: Path | None = None) -> subprocess.Popen:
                             stderr=subprocess.DEVNULL)
 
 
+def wait_ok(child: subprocess.Popen, timeout: float) -> bool:
+    """True if a spawned writer finished in time and without an error."""
+    try:
+        return child.wait(timeout=timeout) == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
 def join_command(cmd: list[str]) -> str:
     """Quote a command so that it can be pasted into this system's shell."""
     return subprocess.list2cmdline(cmd) if sys.platform == "win32" else shlex.join(cmd)

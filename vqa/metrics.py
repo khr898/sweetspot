@@ -5,11 +5,10 @@ import os
 import re
 import shutil
 import statistics
-import subprocess
 from pathlib import Path
 
 from .config import Settings, timeouts
-from .ffmpeg import run_cmd, spawn
+from .ffmpeg import run_cmd, spawn, wait_ok
 from .models import ClipScore, EncodedClip, RefClip, VideoInfo
 
 _Y4M = ("ref.y4m", "dist.y4m")
@@ -112,9 +111,7 @@ def _run_vmaf_tool(ref: RefClip, ref_name: str, enc_name: str, size: tuple[int, 
     try:
         if run(vmaf, timeout=timeout, cwd=workdir).returncode != 0:
             return False
-        return all(writer.wait(timeout=30) == 0 for writer in writers)
-    except subprocess.TimeoutExpired:
-        return False
+        return all(wait_ok(writer, 30) for writer in writers)
     finally:
         for writer in writers:
             if writer.poll() is None:
