@@ -1,8 +1,12 @@
 """Registry of every supported encoder."""
-from . import apple, software
+from . import amd, apple, intel, nvidia, software
 from .base import EncoderSpec
 
-REGISTRY: dict[str, EncoderSpec] = {spec.key: spec for spec in software.SPECS + apple.SPECS}
+REGISTRY: dict[str, EncoderSpec] = {
+    spec.key: spec
+    for family in (software, apple, nvidia, amd, intel)
+    for spec in family.SPECS
+}
 
 
 def get(key: str) -> EncoderSpec:
