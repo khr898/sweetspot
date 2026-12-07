@@ -57,7 +57,7 @@ def test_non_interactive_run_uses_defaults(world, capsys):
     assert cli.main(["--yes"]) == 0
     assert world["runs"] == [("v.mp4", "x265", "slow", 95.0, "cli")]
     out = capsys.readouterr().out
-    assert "verification" in out.lower() and "a warning" in out
+    assert "a warning" in out
 
 
 def test_encoders_and_presets_from_flags(world):

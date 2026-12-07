@@ -31,6 +31,15 @@ def point_line(point: SweepPoint) -> str:
             f"{point.bitrate_kbps:.0f} kbps, {'pass' if point.passed else 'fail'}")
 
 
+def verification_line(result: VideoResult) -> str:
+    if not result.verified:
+        return "Not verified on a longer stretch."
+    length = min(result.video.duration,
+                 result.settings.get("verify_seconds", result.video.duration))
+    return (f"Verified on {length:.0f} s of the video: mean {result.verified_mean:.2f}, "
+            f"worst 5 % of frames from {result.verified_p5:.2f}.")
+
+
 def comparison_rows(group: list[VideoResult]) -> list[tuple[str, str, str, str]]:
     """(preset, optimal value, estimated size, encode speed) for each preset compared."""
     best = recommended_preset(group)
@@ -83,5 +92,7 @@ def print_summary(results: list[VideoResult]) -> None:
         print(f"\n{result.video.path.name} ({result.encoder_key}{preset})")
         for warning in result.decision.warnings:
             print(f"  - {warning}")
+        if result.decision.optimal_q is not None:
+            print(f"  {verification_line(result)}")
         if result.recommended_cmd:
             print(f"  {COMMAND_NOTE}\n\n{result.recommended_cmd}")

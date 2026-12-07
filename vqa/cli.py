@@ -342,8 +342,6 @@ def _run(args: argparse.Namespace) -> int:
         _say("\033[31mVMAF is not available; results use SSIM and are LOW confidence.\033[0m\n"
              "Install the vmaf tool (macOS: brew install libvmaf) or an ffmpeg built with libvmaf.")
         _confirm("Continue with SSIM?", args, interactive)
-    if s.verify:
-        _say("Note: verification not yet available; results come from the test clips only.")
     if s.workdir:
         s.workdir.mkdir(parents=True, exist_ok=True)
     for info in videos:
@@ -365,7 +363,8 @@ def _run(args: argparse.Namespace) -> int:
                             _say(f"\n{info.path.name}: {spec.label}{which}")
                             result = analyse_video(
                                 info, spec, preset, s, backend,
-                                on_point=lambda point: _say(point_line(point)), refs=refs)
+                                on_point=lambda point: _say(point_line(point)), refs=refs,
+                                on_status=_say)
                             results.append(_complete(result, s))
     except KeyboardInterrupt:
         _say(f"\nInterrupted. Finished readings are saved in {s.results_path.resolve()}; "

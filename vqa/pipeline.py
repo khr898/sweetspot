@@ -9,7 +9,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-from .clips import count_frames, duration_of, extract_reference
+from .clips import check_disk, count_frames, duration_of, extract_reference
 from .config import Settings, timeouts
 from .decision import aggregate, decide, point_passes
 from .encoders.base import EncoderSpec, build_encode_cmd, c_bounds, c_to_q, q_to_c
@@ -21,7 +21,8 @@ from .models import (ClipScore, ClipWindow, Decision, EncodedClip, RefClip, Swee
 from .sampling import choose_windows, read_packets
 from .search import find_optimum
 
-_SCHEMA = 1
+_SCHEMA = 2                   # 1 lacks the verification fields, which then take defaults
+_MAX_STEPS = 3                # how far verification may move toward better quality
 # Settings that change what is measured or how a point is judged.
 _RESULT_SETTINGS = ("target_vmaf", "low_margin", "ssim_target", "clip_duration", "num_clips",
                     "hard_fraction", "upscaled_source")
@@ -143,7 +144,7 @@ def load_results(path: Path) -> dict[str, VideoResult]:
         return {}
     try:
         data = json.loads(path.read_text())
-        if data["schema"] != _SCHEMA:
+        if data["schema"] not in (1, _SCHEMA):
             raise ValueError(f"unknown schema version {data['schema']}")
         return {key: from_json(value) for key, value in data["results"].items()}
     except (KeyError, TypeError, ValueError) as error:
@@ -207,6 +208,25 @@ class References:
                           + why]
         return refs, []
 
+    def stretch(self, length: float, s: Settings) -> tuple[RefClip | None, str | None]:
+        """One lossless clip from the middle for verification, or the reason there is none."""
+        start = max(0.0, (self.info.duration - length) / 2)
+        if (start, length) not in self._clips:
+            problem = check_disk(self.folder, self.info,
+                                 dataclasses.replace(s, clip_duration=length, num_clips=1))
+            if problem:
+                return None, problem
+            folder = self.folder / "verify"
+            folder.mkdir(exist_ok=True)
+            run, timed_out = _watch(self.run)
+            ref = extract_reference(self.info, ClipWindow(0, start, length, "verify", 0), folder,
+                                    s, run=run)
+            if ref is None:
+                why = f" (timed out after {timed_out[-1]} s)" if timed_out else ""
+                return None, "the longer stretch could not be extracted" + why
+            self._clips[(start, length)] = ref
+        return self._clips[(start, length)], None
+
     def _clip_folder(self, window: ClipWindow) -> Path:
         """clip00 and so on; a second stretch with the same number gets its own folder."""
         taken = {ref.path.parent for ref in self._clips.values()}
@@ -227,7 +247,8 @@ class References:
 
 def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Settings,
                   backend: str, on_point: Callable[[SweepPoint], None] | None = None,
-                  run=run_cmd, refs: References | None = None) -> VideoResult:
+                  run=run_cmd, refs: References | None = None,
+                  on_status: Callable[[str], None] = lambda text: None) -> VideoResult:
     """Search for the optimum, saving after every point so a rerun continues from there.
 
     Pass `refs` to share reference clips between analyses; the caller then closes it."""
@@ -247,11 +268,13 @@ def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Set
                           ["The analysis was interrupted before it finished."]),
         recommended_cmd=None, est_full_bytes=None, fingerprint=key,
         settings={**{name: getattr(s, name) for name in _RESULT_SETTINGS}, "backend": backend,
-                  "source_mtime_ns": info.path.stat().st_mtime_ns})
+                  "source_mtime_ns": info.path.stat().st_mtime_ns,
+                  **({"verify_seconds": s.verify_seconds} if s.verify else {})})
     references = refs or References(info, spec, s, run=run)
     clips: list[RefClip] = []
     # Clips dropped in an earlier run are still missing from its points.
-    clip_warnings = [w for w in previous.decision.warnings if "test clips" in w] if previous else []
+    clip_warnings = [w for w in previous.decision.warnings
+                     if "test clips could be extracted" in w] if previous else []
     result.decision.warnings += clip_warnings
     measured = 0
 
@@ -262,23 +285,28 @@ def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Set
         saved[key] = dataclasses.replace(result, points=result.points + pending)
         save_results(list(saved.values()), s.results_path)
 
+    def prepare():
+        """Extract the test clips and check that the metric measures correctly here."""
+        nonlocal clips, clip_warnings
+        if clips:
+            return
+        clips, new_warnings = references.get(result.windows or None)
+        if new_warnings:
+            clip_warnings = new_warnings
+            result.decision.warnings += new_warnings
+        result.windows = [ref.window for ref in clips]
+        problems = preflight(clips[0], info, s, clips[0].path.parent, backend, run=run)
+        if problems:
+            raise _Abort(problems)
+
     def evaluate(c: int) -> SweepPoint:
-        nonlocal clips, clip_warnings, measured
+        nonlocal measured
         if c in cache:
             result.points.append(cache[c])
             return cache[c]
-        if not clips:
-            clips, new_warnings = references.get(result.windows or None)
-            if new_warnings:
-                clip_warnings = new_warnings
-                result.decision.warnings += new_warnings
-            result.windows = [ref.window for ref in clips]
-            problems = preflight(clips[0], info, s, clips[0].path.parent, backend, run=run)
-            if problems:
-                raise _Abort(problems)
+        prepare()
         point = evaluate_point(spec, preset, c_to_q(spec, c), clips, info, s, references.folder,
-                               backend,
-                               check_alignment=measured == 0, run=run)
+                               backend, check_alignment=measured == 0, run=run)
         measured += 1
         result.points.append(point)
         save()
@@ -286,8 +314,71 @@ def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Set
             on_point(point)
         return point
 
+    def sample(c: int) -> SweepPoint:
+        return next((p for p in result.points if p.c == c), None) or evaluate(c)
+
+    def verify(decision: Decision) -> Decision:
+        """Encode a longer stretch at the chosen value; step toward quality while it fails."""
+        if (previous and previous.verified_mean is not None and not measured
+                and previous.settings.get("verify_seconds") == s.verify_seconds):
+            # Nothing new was measured, so the earlier verification still stands.
+            if previous.decision.optimal_q is not None:
+                sample(q_to_c(spec, previous.decision.optimal_q))
+            result.verified = previous.verified
+            result.verified_mean, result.verified_p5 = previous.verified_mean, previous.verified_p5
+            return previous.decision
+
+        prepare()
+        length = min(info.duration, s.verify_seconds)
+        longer = dataclasses.replace(
+            s, timeout_scale=s.timeout_scale * max(1.0, length / s.clip_duration))
+        stretch, problem = references.stretch(length, longer)
+        c = q_to_c(spec, decision.optimal_q)
+        failed: list[str] = []
+        while stretch is not None:
+            q = c_to_q(spec, c)
+            on_status(f"    verifying {spec.q_label} {q} on {length:.0f} s of the video...")
+            point = evaluate_point(spec, preset, q, [stretch], info, longer, references.folder,
+                                   backend, check_alignment=True, run=run)
+            if not point.valid:
+                problem = point.invalid_reason.removeprefix("clip 1: ")
+                break
+            result.verified_mean, result.verified_p5 = point.mean, point.worst_p5
+            on_status(f"      mean {point.mean:.2f}, p5 {point.worst_p5:.2f}: "
+                      f"{'pass' if point.passed else 'fail'}")
+            if point.passed:
+                tested = sample(c)
+                if not tested.valid:
+                    problem = tested.invalid_reason
+                    break
+                final = decide(result.points, spec, info, s, verified_q=q)
+                final.warnings += clip_warnings
+                result.verified = final.optimal_q is not None
+                if failed:
+                    final.warnings.append(
+                        f"Adjusted after verification: {spec.q_label} {', '.join(failed)} did not "
+                        f"reach the target on the longer stretch, {spec.q_label} {q} did.")
+                return final
+            failed.append(str(q))
+            if len(failed) > _MAX_STEPS or c == c_bounds(spec)[0]:
+                break
+            c -= 1
+
+        if not failed:
+            decision.warnings.append(f"Verification could not be completed: {problem} The result "
+                                     "comes from the test clips only.")
+            return decision
+        why = f" The next check could not be completed: {problem}" if problem else ""
+        return Decision(None, "failed", "low", decision.warnings + [
+            f"The longer verification encode did not reach the target at {spec.q_label} "
+            f"{', '.join(failed)}, so there is no recommendation.{why}"])
+
     try:
         find_optimum(*c_bounds(spec), evaluate)
+        decision = decide(result.points, spec, info, s)
+        decision.warnings += clip_warnings
+        if s.verify and decision.optimal_q is not None:
+            decision = verify(decision)
     except _Abort as abort:
         result.decision = Decision(None, "failed", "low", abort.problems)
         if previous is None:                  # never overwrite points saved earlier
@@ -296,7 +387,6 @@ def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Set
     finally:
         if refs is None:
             references.close()
-    result.decision = decide(result.points, spec, info, s)
-    result.decision.warnings += clip_warnings
+    result.decision = decision
     save()
     return result

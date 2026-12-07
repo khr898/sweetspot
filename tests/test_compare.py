@@ -100,7 +100,8 @@ def extractions(monkeypatch):
     real = pipeline.extract_reference
 
     def counting(info, window, folder, s, run):
-        seen.append(window.index)
+        if window.kind != "verify":
+            seen.append(window.index)
         return real(info, window, folder, s, run=run)
 
     monkeypatch.setattr(pipeline, "extract_reference", counting)

@@ -52,7 +52,9 @@ def point_passes(pt: SweepPoint, s: Settings) -> bool:
     return pt.mean >= s.target_vmaf and pt.worst_p5 >= s.target_vmaf - s.low_margin
 
 
-def decide(points: list[SweepPoint], spec: EncoderSpec, info: VideoInfo, s: Settings) -> Decision:
+def decide(points: list[SweepPoint], spec: EncoderSpec, info: VideoInfo, s: Settings,
+           verified_q: int | None = None) -> Decision:
+    """`verified_q`: the value that passed the verification encode, which then is the answer."""
     ordered = sorted(points, key=lambda p: p.c)          # best quality first
     valid = [p for p in ordered if p.valid]
     warnings = encode_warnings(spec, info)
@@ -73,6 +75,8 @@ def decide(points: list[SweepPoint], spec: EncoderSpec, info: VideoInfo, s: Sett
         return Decision(None, "unreachable", "low", warnings)
 
     best = run[-1]
+    if verified_q is not None:
+        best = next(p for p in valid if p.q == verified_q)
     caps = ["high"]
     status = "found"
     for p in valid[len(run):]:
@@ -89,7 +93,8 @@ def decide(points: list[SweepPoint], spec: EncoderSpec, info: VideoInfo, s: Sett
         warnings.append("Even the most compressed setting still passed, so an even smaller file "
                         "may be possible outside the searched range.")
         caps.append("medium")
-    elif not any(p.c == best.c + 1 and p.valid and not point_passes(p, s) for p in ordered):
+    elif verified_q is None and not any(
+            p.c == best.c + 1 and p.valid and not point_passes(p, s) for p in ordered):
         caps.append("medium")                            # boundary not confirmed
     if any(p.c == best.c - 1 and not p.valid for p in ordered):
         caps.append("medium")                            # nothing vouches for the near side

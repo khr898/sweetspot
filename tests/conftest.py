@@ -182,7 +182,7 @@ def world(tmp_path, monkeypatch):
     runs = []
     state = {"backend": "cli", "optimal": 20, "disk": None, "raise": None}
 
-    def analyse(info, spec, preset, s, backend, on_point=None, refs=None):
+    def analyse(info, spec, preset, s, backend, on_point=None, refs=None, on_status=None):
         if state["raise"]:
             raise state["raise"]
         runs.append((info.path.name, spec.key, preset, s.target_vmaf, backend))

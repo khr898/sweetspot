@@ -90,8 +90,9 @@ def test_shifted_frames_invalidate_the_point(tmp_path, tools, settings):
 
 def test_alignment_is_checked_on_the_first_point_only(tmp_path, tools, settings):
     analyse(tmp_path, tools, settings)
-    checks = [cmd for cmd in tools.calls if "[d][r]psnr" in " ".join(cmd)]
-    assert len(checks) == 5 * 3
+    checks = [" ".join(cmd) for cmd in tools.calls if "[d][r]psnr" in " ".join(cmd)]
+    assert len([c for c in checks if "/verify/" not in c]) == 5 * 3
+    assert len([c for c in checks if "/verify/" in c]) == 3, "the long encode is checked too"
 
 
 @pytest.mark.parametrize("kind", ["encode", "measure"])

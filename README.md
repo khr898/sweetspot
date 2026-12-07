@@ -109,6 +109,18 @@ The second rule stops a good average from hiding a bad scene. The recommendation
 most compressed setting that passes, searching from the best quality downwards without
 skipping over a failure.
 
+### Verification
+
+The chosen value is then checked on a longer stretch: the whole video, or 10 minutes from
+the middle if it is longer. If that falls short, the value moves one step toward better
+quality and is checked again, up to three steps. If it still falls short there is no
+recommendation.
+
+This is on by default and can take much longer than the search itself, and the lossless
+copy of the stretch needs a lot of disk space (tens of GB for 10 minutes of 1080p). When
+there is not enough space, the result is shown as not verified. `--verify-seconds 60`
+checks less; `--no-verify` skips the step.
+
 The target is a number, not a promise about your eyes. Compare a few frames yourself
 before deleting an original.
 
@@ -116,8 +128,8 @@ before deleting an original.
 
 | Level | Meaning |
 |-------|---------|
-| High | VMAF, at least three clips, and the next setting down was measured and failed. |
-| Medium | Something is less certain: HDR video, only two clips, noisy readings, or the edge of the encoder's range was reached. |
+| High | VMAF, at least three clips, and the value passed verification or the next setting down was measured and failed. |
+| Medium | Something is less certain: HDR video, only two clips, noisy readings, the setting next to the answer could not be measured, or the edge of the encoder's range was reached. |
 | Low | SSIM was used instead of VMAF, only one clip could be tested, or there is no recommendation. |
 
 The warnings under each result say which reason applies. HDR scores are never more than

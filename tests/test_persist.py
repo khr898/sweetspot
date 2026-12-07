@@ -147,7 +147,8 @@ def test_interrupted_after_the_last_point_still_gets_a_verdict(setup):
         analyse_video(info, X264, None, fresh, "ffmpeg", on_point=on_point, run=FakeTools())
     tools = FakeTools()
     result = analyse_video(info, X264, None, settings, "ffmpeg", run=tools)
-    assert tools.calls == []
+    # No test clip is encoded again; only the verification, which had not run, is done.
+    assert tools.encodes == [("verify", 20)]
     assert (result.decision.status, result.decision.optimal_q) == ("found", 20)
     assert not any("interrupted" in w for w in result.decision.warnings)
 

@@ -23,6 +23,7 @@ def test_s1_full_run(fx_sdr, tmp_path):
     assert first.decision.status == "found", first.decision
     points = {p.q: p for p in first.points}
     assert points[first.decision.optimal_q].passed
+    assert first.verified, first.decision
     assert not points[first.decision.optimal_q + 1].passed
     assert all(p.valid and p.clips[0].metric == "vmaf" for p in first.points)
 

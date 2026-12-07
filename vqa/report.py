@@ -8,7 +8,7 @@ from plotly.offline import get_plotlyjs
 from . import __version__, encoders
 from .estimate import COMMAND_NOTE, comparisons, optimum_point
 from .models import VideoResult
-from .terminal import COMPARISON_COLUMNS, comparison_rows, fmt_bytes
+from .terminal import COMPARISON_COLUMNS, comparison_rows, fmt_bytes, verification_line
 
 _BG, _CARD, _GRID, _TEXT = "#0f0f1a", "#1a1a2e", "#2d4a6e", "#e0e0e0"
 _BLUE, _AMBER, _PINK, _GREEN = "#7ec8e3", "#e8a838", "#e88ec0", "#4ac464"
@@ -64,6 +64,7 @@ def _verdict(result: VideoResult, stale: bool) -> str:
             f'<span class="{decision.confidence}">Confidence: '
             f"{decision.confidence.title()}.</span></div>"
             f"<div>{_saving_words(result)}</div>"
+            f"<div>{verification_line(result)}</div>"
             "<div>Before encoding a whole library, compare source and result side by side "
             "once.</div>")
     if stale:

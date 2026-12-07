@@ -19,6 +19,7 @@ class FakeTools:
         self.enc_frames = lambda clip: FRAMES
         self.align_offset = 0
         self.identity = 99.0
+        self.penalty = lambda clip, q: 0.0
 
     def __call__(self, cmd, timeout, cwd=None):
         self.calls.append(cmd)
@@ -64,7 +65,7 @@ class FakeTools:
         broken = None if identity else self.fail("measure", clip, q)
         if broken:
             return self._broken(broken, timeout)
-        vmaf = self.identity if identity else 100 - (q - 10) * 0.5
+        vmaf = self.identity if identity else 100 - (q - 10) * 0.5 - self.penalty(clip, q)
         frames = [{"metrics": {"vmaf": vmaf, "psnr_y": 60.0 if identity else 44.0}}] * FRAMES
         (cwd / "vmaf.json").write_text(json.dumps({"frames": frames}))
         return CmdResult(0, "", "", False, 0.1)
