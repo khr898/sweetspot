@@ -38,3 +38,27 @@ def vmaf_mean(reference, distorted, workdir: Path) -> float:
     subprocess.run(["vmaf", "-r", names[0], "-d", names[1], "--json", "-o", str(log), "-q"],
                    check=True, capture_output=True)
     return json.loads(log.read_text())["pooled_metrics"]["vmaf"]["mean"]
+
+
+def reference_clip(source, workdir, duration=2.0):
+    from vqa.clips import extract_reference
+    from vqa.config import Settings
+    from vqa.models import ClipWindow
+    from vqa.probe import probe_video
+    workdir.mkdir(parents=True, exist_ok=True)
+    info = probe_video(source)
+    ref = extract_reference(info, ClipWindow(0, 0.0, duration, "even", 0), workdir, Settings())
+    assert ref is not None
+    return info, ref
+
+
+def encoded_clip(path):
+    from vqa.clips import count_frames
+    from vqa.models import EncodedClip
+    return EncodedClip(path, path.stat().st_size, 2.0, count_frames(path), 1.0)
+
+
+def x264(source, target, crf, *extra):
+    ffmpeg("-i", source, "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, *extra,
+           "-fps_mode", "passthrough", target)
+    return encoded_clip(target)

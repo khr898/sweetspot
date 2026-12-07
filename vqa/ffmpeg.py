@@ -93,3 +93,9 @@ def keep_awake():
     finally:
         child.terminate()
         child.wait(timeout=5)
+
+
+def spawn(cmd: list[str], cwd: Path | None = None) -> subprocess.Popen:
+    """Start a background writer (feeding a pipe); the caller must wait for or kill it."""
+    return subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)

@@ -1,11 +1,18 @@
 """Score an encoded clip against its reference."""
 import json
 import math
+import os
+import re
+import shutil
 import statistics
+import subprocess
 from pathlib import Path
 
-from .config import Settings
-from .models import ClipScore
+from .config import Settings, timeouts
+from .ffmpeg import run_cmd, spawn
+from .models import ClipScore, EncodedClip, RefClip, VideoInfo
+
+_Y4M = ("ref.y4m", "dist.y4m")
 
 
 def metric_geometry(width: int, height: int, s: Settings) -> tuple[int, int, str]:
@@ -59,3 +66,100 @@ def parse_vmaf_log(path: Path) -> ClipScore:
         return _score("vmaf", values, mean_of("psnr_y"), mean_of("float_ssim"))
     except (OSError, KeyError, TypeError, ValueError) as error:
         raise ValueError(f"unusable VMAF log {path.name}: {error}") from error
+
+
+def _parse_ssim_log(path: Path) -> ClipScore:
+    try:
+        values = [float(v) for v in re.findall(r"All:([0-9.]+)", path.read_text())]
+    except OSError as error:
+        raise ValueError("no SSIM log") from error
+    if not values:
+        raise ValueError("empty SSIM log")
+    return _score("ssim", [v * 100 for v in values], None, statistics.fmean(values))
+
+
+def _feed(source: str, target: str, chain: str) -> list[str]:
+    """ffmpeg command that writes one side of the comparison as Y4M."""
+    return ["ffmpeg", "-y", "-v", "error", "-i", source, "-vf", chain,
+            "-fps_mode", "passthrough", "-strict", "-1", "-f", "yuv4mpegpipe", target]
+
+
+def _run_vmaf_tool(ref: RefClip, ref_name: str, enc_name: str, size: tuple[int, int], model: str,
+                   threads: int, timeout: int, workdir: Path, run, spawn_writer) -> bool:
+    """Drive the standalone `vmaf` tool, through named pipes where the system has them."""
+    width, height = size
+    chain = (f"setpts=PTS-STARTPTS,scale={width}:{height}:flags=bicubic,format={ref.pix_fmt}")
+    feeds = [_feed(ref_name, _Y4M[0], chain), _feed(enc_name, _Y4M[1], chain)]
+    vmaf = ["vmaf", "-r", _Y4M[0], "-d", _Y4M[1], "--model", f"version={model}",
+            "--feature", "psnr", "--feature", "float_ssim", "--threads", str(threads),
+            "--json", "-o", "vmaf.json", "-q"]
+    try:
+        for name in _Y4M:
+            os.mkfifo(workdir / name)
+    except (AttributeError, OSError):          # Windows, or a disk without pipe support
+        for name in _Y4M:
+            (workdir / name).unlink(missing_ok=True)
+        bytes_per_pixel = 1.5 * (2 if ref.pix_fmt.endswith("10le") else 1)
+        if shutil.disk_usage(workdir).free < 2 * ref.frames * width * height * bytes_per_pixel:
+            return False
+        for feed in feeds:
+            written = run(feed, timeout=timeout, cwd=workdir)
+            if written.returncode != 0:
+                return False
+        return run(vmaf, timeout=timeout, cwd=workdir).returncode == 0
+
+    writers = [spawn_writer(feed, cwd=workdir) for feed in feeds]
+    try:
+        if run(vmaf, timeout=timeout, cwd=workdir).returncode != 0:
+            return False
+        return all(writer.wait(timeout=30) == 0 for writer in writers)
+    except subprocess.TimeoutExpired:
+        return False
+    finally:
+        for writer in writers:
+            if writer.poll() is None:
+                writer.kill()
+                writer.wait()
+
+
+def measure(ref: RefClip, enc: EncodedClip, info: VideoInfo, s: Settings, workdir: Path,
+            backend: str, run=run_cmd, spawn_writer=spawn) -> ClipScore | None:
+    """Score one encoded clip against its reference. None means "no valid reading"."""
+    if enc.frames != ref.frames:
+        return None                      # never compare clips of different length
+    out_w, out_h, model = metric_geometry(info.width, info.height, s)
+    threads = s.threads or os.cpu_count() or 1
+    timeout = timeouts(info.width, info.height, s)["metric"]
+    # Bare relative names: no user text ever reaches a filter string.
+    ref_name, enc_name = (os.path.relpath(path, workdir) for path in (ref.path, enc.path))
+    scratch = [workdir / name for name in ("vmaf.json", "ssim.log", *_Y4M)]
+
+    def clean():
+        for path in scratch:
+            path.unlink(missing_ok=True)
+
+    clean()                              # a leftover log must never be read as this result
+    try:
+        if backend == "cli":
+            ok = _run_vmaf_tool(ref, ref_name, enc_name, (out_w, out_h), model, threads, timeout,
+                                workdir, run, spawn_writer)
+        else:
+            graph = build_filter_graph(out_w, out_h, ref.pix_fmt)
+            if backend == "ffmpeg":
+                graph += (f";[dist][ref]libvmaf=model=version={model}"
+                          ":feature=name=psnr|name=float_ssim:log_fmt=json:log_path=vmaf.json"
+                          f":n_threads={threads}")
+            else:
+                graph += ";[dist][ref]ssim=stats_file=ssim.log"
+            result = run(["ffmpeg", "-i", enc_name, "-i", ref_name, "-lavfi", graph,
+                          "-f", "null", "-"], timeout=timeout, cwd=workdir)
+            ok = result.returncode == 0 and not result.timed_out
+        if not ok:
+            return None
+        score = (_parse_ssim_log(workdir / "ssim.log") if backend == "none"
+                 else parse_vmaf_log(workdir / "vmaf.json"))
+    except ValueError:
+        return None
+    finally:
+        clean()
+    return score if score.frames == ref.frames else None
