@@ -1,0 +1,95 @@
+"""The only place that starts external processes."""
+import contextlib
+import functools
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass
+class CmdResult:
+    returncode: int
+    stdout: str
+    stderr: str
+    timed_out: bool
+    seconds: float
+
+
+def run_cmd(cmd: list[str], timeout: int, cwd: Path | None = None) -> CmdResult:
+    """Run a command to completion. A failing command is a result, not an exception."""
+    start = time.monotonic()
+    try:
+        # stdin is closed so ffmpeg cannot swallow the user's keystrokes.
+        done = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              errors="replace", timeout=timeout, cwd=cwd)
+    except subprocess.TimeoutExpired:
+        return CmdResult(-1, "", f"timed out after {timeout} s", True, time.monotonic() - start)
+    return CmdResult(done.returncode, done.stdout, done.stderr, False, time.monotonic() - start)
+
+
+def tool(name: str) -> str | None:
+    return shutil.which(name)
+
+
+def parse_filters(text: str) -> set[str]:
+    rows = (line.split() for line in text.splitlines())
+    return {row[1] for row in rows if len(row) > 2 and "->" in row[2]}
+
+
+def parse_encoders(text: str) -> set[str]:
+    _, _, table = text.partition("------")
+    rows = (line.split() for line in table.splitlines())
+    return {row[1] for row in rows if len(row) > 1}
+
+
+def _ffmpeg_listing(flag: str) -> str:
+    if tool("ffmpeg") is None:
+        return ""
+    return run_cmd(["ffmpeg", "-hide_banner", flag], timeout=30).stdout
+
+
+@functools.lru_cache(maxsize=None)
+def _filters() -> frozenset[str]:
+    return frozenset(parse_filters(_ffmpeg_listing("-filters")))
+
+
+def has_filter(name: str) -> bool:
+    return name in _filters()
+
+
+@functools.lru_cache(maxsize=None)
+def listed_encoders() -> frozenset[str]:
+    return frozenset(parse_encoders(_ffmpeg_listing("-encoders")))
+
+
+@functools.lru_cache(maxsize=None)
+def vmaf_backend() -> str:
+    """"ffmpeg", "cli" or "none". A listed filter is trusted only after a real run."""
+    if has_filter("libvmaf"):
+        black = ["-f", "lavfi", "-i", "color=black:s=64x64:d=0.2"]
+        trial = run_cmd(["ffmpeg", "-hide_banner", *black, *black,
+                         "-lavfi", "[0:v][1:v]libvmaf=model=version=vmaf_v0.6.1",
+                         "-f", "null", "-"], timeout=60)
+        if trial.returncode == 0:
+            return "ffmpeg"
+    if tool("vmaf") and run_cmd(["vmaf", "--version"], timeout=30).returncode == 0:
+        return "cli"
+    return "none"
+
+
+@contextlib.contextmanager
+def keep_awake():
+    """Stop macOS from sleeping during a long run; does nothing elsewhere."""
+    caffeinate = shutil.which("caffeinate") if sys.platform == "darwin" else None
+    if caffeinate is None:
+        yield
+        return
+    child = subprocess.Popen([caffeinate, "-is"], stdin=subprocess.DEVNULL)
+    try:
+        yield
+    finally:
+        child.terminate()
+        child.wait(timeout=5)
