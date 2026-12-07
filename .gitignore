@@ -1,6 +1,6 @@
 .DS_Store
 graphify-out/cache/
-graphify-out/2026-11-15/
+graphify-out/20*/
 .venv/
 __pycache__/
 .pytest_cache/
