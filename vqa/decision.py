@@ -91,6 +91,8 @@ def decide(points: list[SweepPoint], spec: EncoderSpec, info: VideoInfo, s: Sett
         caps.append("medium")
     elif not any(p.c == best.c + 1 and p.valid and not point_passes(p, s) for p in ordered):
         caps.append("medium")                            # boundary not confirmed
+    if any(p.c == best.c - 1 and not p.valid for p in ordered):
+        caps.append("medium")                            # nothing vouches for the near side
     if best.clips[0].metric == "ssim":
         warnings.append("VMAF was not available. This result uses SSIM, which is much less "
                         "reliable; compare source and result by eye.")

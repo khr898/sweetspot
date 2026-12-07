@@ -151,3 +151,17 @@ def test_encoder_limits_are_reported():
     got = verdict(point(-70, 96), point(-69, 94), spec=encoders.get("h264_vt"),
                   info=make_info(bit_depth=10))
     assert any("8-bit" in w for w in got.warnings)
+
+
+def unmeasured(q):
+    return aggregate(q, q, [None], [], S)
+
+
+def test_an_unmeasured_better_quality_neighbour_caps_at_medium():
+    got = verdict(point(10), unmeasured(18), point(19), point(20, mean=90))
+    assert (got.optimal_q, got.confidence) == (19, "medium")
+
+
+def test_an_unmeasured_value_further_from_the_answer_does_not_cap():
+    got = verdict(point(10), unmeasured(14), point(18), point(19), point(20, mean=90))
+    assert (got.optimal_q, got.confidence) == (19, "high")
