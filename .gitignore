@@ -1,2 +1,4 @@
 .DS_Store
 graphify-out/cache/
+graphify-out/2026-11-15/
+.venv/
