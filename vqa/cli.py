@@ -75,6 +75,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="measure at 1080p (its benefit for upscaled video is not yet proven)")
     p.add_argument("--bit-depth", choices=("source", "10"),
                    help="10 encodes 8-bit video as 10-bit with HEVC and AV1 (default: source)")
+    p.add_argument("--film-grain", type=_number(0, 50, int), metavar="N",
+                   help="AV1 film-grain synthesis level (svtav1, aom); results are low confidence")
     p.add_argument("--workdir", type=Path, help="folder for temporary clips")
     p.add_argument("--results", type=Path, help="results file (default vqa_results.json)")
     p.add_argument("--report", type=Path, help="HTML report (default video_quality_report.html)")
@@ -100,7 +102,7 @@ def settings_from(args: argparse.Namespace) -> Settings:
         "clip_duration": args.clip_duration, "results_path": args.results,
         "report_path": args.report, "timeout_scale": args.timeout_scale,
         "threads": args.threads, "verify_seconds": args.verify_seconds,
-        "bit_depth": args.bit_depth,
+        "bit_depth": args.bit_depth, "film_grain": args.film_grain,
         "workdir": args.workdir.resolve() if args.workdir else None,
     }
     return Settings(upscaled_source=args.upscaled_source, resume=not args.no_resume,
@@ -155,9 +157,17 @@ def _spec_for(key: str):
     return encoders.get(key)
 
 
+def _grain_keys() -> str:
+    return ", ".join(spec.key for spec in encoders.all_specs() if spec.grain_args)
+
+
 def _choose_encoders(wanted: list[str] | None, s: Settings, interactive: bool) -> list:
     if wanted:
         specs = [_spec_for(key) for key in dict.fromkeys(wanted)]
+        for spec in specs:
+            if s.film_grain and not spec.grain_args:
+                raise UsageError(f"{spec.key} has no film-grain synthesis. --film-grain works "
+                                 f"with: {_grain_keys()}.")
         for key, status in _statuses(specs, s).items():
             if not status.usable:
                 raise UsageError(f"{key} cannot be used here: {status.reason}.")
@@ -166,6 +176,10 @@ def _choose_encoders(wanted: list[str] | None, s: Settings, interactive: bool) -
     _say("Checking which encoders work on this machine...")
     statuses = _statuses(encoders.all_specs(), s)
     usable = [spec for spec in encoders.all_specs() if statuses[spec.key].usable]
+    if s.film_grain:
+        usable = [spec for spec in usable if spec.grain_args]
+        if not usable:
+            raise UsageError(f"--film-grain needs one of {_grain_keys()}, and none works here.")
     if not usable:
         raise UsageError("No usable encoder was found. Run with --list-encoders for reasons.")
     if not interactive:

@@ -55,6 +55,15 @@ Or give everything on the command line:
 `--bit-depth 10` makes HEVC and AV1 encoders produce 10-bit output from 8-bit video,
 which can reduce banding. Other encoders ignore it and say so.
 
+### Film grain (AV1)
+
+`--film-grain N` (1 to 50, with `svtav1` or `aom`) removes grain before encoding and has
+the player add it back, which can shrink grainy video a lot. VMAF compares against the
+original grain and cannot judge this fairly, so every result is low confidence. The tool
+saves the hardest test clip and its reference next to the report
+(`<name>.grain-sample.mkv`, `<name>.grain-reference.mkv`): decide by watching them. With `svtav1`,
+use preset 6 or slower: the encoder itself advises against film grain on faster ones.
+
 To compare presets of one encoder on the same test clips:
 
 ```bash

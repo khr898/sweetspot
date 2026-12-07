@@ -36,8 +36,10 @@ def verification_line(result: VideoResult) -> str:
         return "Not verified on a longer stretch."
     length = min(result.video.duration,
                  result.settings.get("verify_seconds", result.video.duration))
+    caveat = (" These scores cannot judge film grain."
+              if result.settings.get("film_grain") else "")
     return (f"Verified on {length:.0f} s of the video: mean {result.verified_mean:.2f}, "
-            f"worst 5 % of frames from {result.verified_p5:.2f}.")
+            f"worst 5 % of frames from {result.verified_p5:.2f}.{caveat}")
 
 
 def comparison_rows(group: list[VideoResult]) -> list[tuple[str, str, str, str]]:
@@ -94,5 +96,8 @@ def print_summary(results: list[VideoResult]) -> None:
             print(f"  - {warning}")
         if result.decision.optimal_q is not None:
             print(f"  {verification_line(result)}")
+        if result.settings.get("grain_files"):
+            sample, reference = result.settings["grain_files"]
+            print(f"  View next to the report: {sample} and {reference}")
         if result.recommended_cmd:
             print(f"  {command_note(result)}\n\n{result.recommended_cmd}")

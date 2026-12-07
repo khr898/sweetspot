@@ -30,6 +30,7 @@ class EncoderSpec:
     extra_args: tuple[str, ...] = ()
     extra_args_10: tuple[str, ...] = ()
     is_hardware: bool = False
+    grain_args: Callable[[int], list[str]] | None = None   # None = no film-grain synthesis
 
 
 # "Compression index" c: larger c always means more compression.
@@ -54,7 +55,7 @@ def offers_10bit(spec: EncoderSpec) -> bool:
 
 def build_encode_cmd(spec: EncoderSpec, src: Path, dst: Path, q: int, preset: str | None,
                      info: VideoInfo, *, for_user: bool = False,
-                     force_10bit: bool = False) -> list[str]:
+                     force_10bit: bool = False, film_grain: int = 0) -> list[str]:
     """Test encodes keep only the video; the user's command keeps every stream."""
     ten_bit = spec.pix_fmt_10 is not None and (info.bit_depth > 8
                                                or (force_10bit and offers_10bit(spec)))
@@ -72,6 +73,8 @@ def build_encode_cmd(spec: EncoderSpec, src: Path, dst: Path, q: int, preset: st
     cmd += spec.extra_args
     if ten_bit:
         cmd += spec.extra_args_10
+    if film_grain and spec.grain_args:
+        cmd += spec.grain_args(film_grain)
     cmd += ["-pix_fmt", spec.pix_fmt_10 if ten_bit else spec.pix_fmt_8]
     for option, value in (("-color_primaries", info.color_primaries), ("-color_trc", info.color_trc),
                           ("-colorspace", info.colorspace), ("-color_range", info.color_range)):

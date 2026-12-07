@@ -1,5 +1,6 @@
 """Self-contained HTML report, built only from saved results."""
 from html import escape
+from urllib.parse import quote
 
 import plotly.graph_objects as go
 from plotly.io import to_html
@@ -23,6 +24,7 @@ h1 {{ color: {_BLUE}; font-size: 1.5rem; margin: 0 0 1rem; }}
 h2 {{ font-size: 1.1rem; border-bottom: 1px solid {_GRID}; padding-bottom: .3rem; }}
 .card {{ background: {_CARD}; border: 1px solid {_GRID}; border-radius: 12px; padding: 1rem 1.2rem;
         margin-bottom: 1.2rem; }}
+a {{ color: {_BLUE}; }}
 .file {{ color: #9aa; font-size: .9rem; overflow-wrap: anywhere; }}
 .verdict {{ font-size: 1.35rem; margin: .3rem 0; }}
 .high {{ color: {_GREEN}; }} .medium {{ color: {_AMBER}; }} .low {{ color: #ff6b6b; }}
@@ -80,6 +82,10 @@ def _verdict(result: VideoResult, stale: bool) -> str:
     if decision.warnings:
         items = "".join(f"<li>{escape(warning)}</li>" for warning in decision.warnings)
         parts.append(f"<ul>{items}</ul>")
+    if result.settings.get("grain_files"):
+        links = " and ".join(f'<a href="{quote(name)}">{escape(name)}</a>'
+                             for name in result.settings["grain_files"])
+        parts.append(f"<div>Compare by eye: {links}.</div>")
     if result.recommended_cmd and not stale:
         parts.append(f"<pre>{escape(result.recommended_cmd)}</pre>"
                      f'<button onclick="{_COPY}">Copy command</button>'

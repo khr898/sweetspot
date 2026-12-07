@@ -52,12 +52,18 @@ def point_passes(pt: SweepPoint, s: Settings) -> bool:
     return pt.mean >= s.target_vmaf and pt.worst_p5 >= s.target_vmaf - s.low_margin
 
 
+GRAIN_WARNING = ("Film-grain synthesis is on. Scores cannot judge it fairly. Judge the sample "
+                 "clip by eye.")
+
+
 def decide(points: list[SweepPoint], spec: EncoderSpec, info: VideoInfo, s: Settings,
            verified_q: int | None = None) -> Decision:
     """`verified_q`: the value that passed the verification encode, which then is the answer."""
     ordered = sorted(points, key=lambda p: p.c)          # best quality first
     valid = [p for p in ordered if p.valid]
-    warnings = encode_warnings(spec, info, s.bit_depth == "10")
+    grain = bool(s.film_grain and spec.grain_args)
+    warnings = [GRAIN_WARNING] if grain else []
+    warnings += encode_warnings(spec, info, s.bit_depth == "10")
     warnings += [f"{spec.q_label} q={p.q} could not be measured: {p.invalid_reason}."
                  for p in ordered if not p.valid]
     if not valid:
@@ -77,7 +83,7 @@ def decide(points: list[SweepPoint], spec: EncoderSpec, info: VideoInfo, s: Sett
     best = run[-1]
     if verified_q is not None:
         best = next(p for p in valid if p.q == verified_q)
-    caps = ["high"]
+    caps = ["high", "low"] if grain else ["high"]
     status = "found"
     for p in valid[len(run):]:
         if point_passes(p, s):

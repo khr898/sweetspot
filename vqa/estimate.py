@@ -38,7 +38,8 @@ def recommended_command(result: VideoResult) -> str | None:
     return join_command(build_encode_cmd(
         encoders.get(result.encoder_key), source, target, result.decision.optimal_q,
         result.preset, result.video, for_user=True,
-        force_10bit=result.settings.get("bit_depth") == "10"))
+        force_10bit=result.settings.get("bit_depth") == "10",
+        film_grain=result.settings.get("film_grain", 0)))
 
 
 def comparisons(results: list[VideoResult]) -> list[list[VideoResult]]:
@@ -46,7 +47,9 @@ def comparisons(results: list[VideoResult]) -> list[list[VideoResult]]:
     groups: dict[tuple, list[VideoResult]] = {}
     for result in results:
         key = (result.video.path, result.video.size_bytes, result.encoder_key,
-               json.dumps(result.settings, sort_keys=True),
+               # Sample file names differ per result and say nothing about how it was measured.
+               json.dumps({k: v for k, v in result.settings.items() if k != "grain_files"},
+                          sort_keys=True),
                tuple((w.start, w.duration) for w in result.windows))
         groups.setdefault(key, []).append(result)
     return [group for group in groups.values() if len({r.preset for r in group}) > 1]

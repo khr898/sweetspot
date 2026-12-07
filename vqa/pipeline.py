@@ -25,7 +25,8 @@ _SCHEMA = 2                   # 1 lacks the verification fields, which then take
 _MAX_STEPS = 3                # how far verification may move toward better quality
 # Settings that change what is measured or how a point is judged.
 _RESULT_SETTINGS = ("target_vmaf", "low_margin", "ssim_target", "clip_duration", "num_clips",
-                    "hard_fraction", "upscaled_source", "bit_depth")
+                    "hard_fraction", "upscaled_source", "bit_depth",
+                    "film_grain")
 
 
 class _Abort(Exception):
@@ -64,7 +65,7 @@ def _test_clip(spec, preset, q, ref: RefClip, info, s, backend, check_alignment,
     limit = limits["encode_hw" if spec.is_hardware else "encode_sw"]
     try:
         cmd = build_encode_cmd(spec, ref.path, out, q, preset, info,
-                               force_10bit=s.bit_depth == "10")
+                               force_10bit=s.bit_depth == "10", film_grain=s.film_grain)
         done = run(cmd, timeout=limit)
         if done.timed_out:
             return None, None, f"the encode timed out after {limit} s"
@@ -247,6 +248,38 @@ class References:
         self._clips = {}
 
 
+def _free_names(folder: Path, stem: str) -> list[str]:
+    """<stem>.grain-sample.mkv and its reference, numbered if either already exists."""
+    for number in itertools.count(1):
+        suffix = f"-{number}" if number > 1 else ""
+        names = [f"{stem}.grain-{kind}{suffix}.mkv" for kind in ("sample", "reference")]
+        if not any((folder / name).exists() for name in names):
+            return names
+
+
+def _save_grain_sample(result: VideoResult, spec: EncoderSpec, clips: list[RefClip],
+                       names: list[str] | None, s: Settings, run) -> str | None:
+    """The hardest clip encoded at the optimum, and its reference. Returns a problem or None."""
+    folder = s.report_path.resolve().parent
+    folder.mkdir(parents=True, exist_ok=True)
+    names = names or _free_names(folder, result.video.path.stem)
+    hardest = max(clips, key=lambda clip: clip.window.source_bytes)
+    info = result.video
+    limit = timeouts(info.width, info.height, s)["encode_sw"]
+    cmd = build_encode_cmd(spec, hardest.path, folder / names[0], result.decision.optimal_q,
+                           result.preset, info, force_10bit=s.bit_depth == "10",
+                           film_grain=s.film_grain)
+    done = run(cmd, timeout=limit)
+    if done.returncode != 0 or done.timed_out:
+        return f"The sample clip could not be saved ({_last_line(done.stderr)})."
+    try:
+        shutil.copy(hardest.path, folder / names[1])
+    except OSError as error:
+        return f"The reference for the sample clip could not be saved ({error})."
+    result.settings["grain_files"] = names
+    return None
+
+
 def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Settings,
                   backend: str, on_point: Callable[[SweepPoint], None] | None = None,
                   run=run_cmd, refs: References | None = None,
@@ -375,12 +408,28 @@ def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Set
             f"The longer verification encode did not reach the target at {spec.q_label} "
             f"{', '.join(failed)}, so there is no recommendation.{why}"])
 
+    def save_sample():
+        """Reuse the files of an unchanged earlier result; otherwise write them."""
+        folder = s.report_path.resolve().parent
+        names = previous.settings.get("grain_files") if previous else None
+        if (names and previous.decision.optimal_q == result.decision.optimal_q and not measured
+                and all((folder / name).is_file() for name in names)):
+            result.settings["grain_files"] = names
+            return
+        prepare()
+        problem = _save_grain_sample(result, spec, clips, names, s, run)
+        if problem:
+            result.decision.warnings.append(problem)
+
     try:
         find_optimum(*c_bounds(spec), evaluate)
         decision = decide(result.points, spec, info, s)
         decision.warnings += clip_warnings
         if s.verify and decision.optimal_q is not None:
             decision = verify(decision)
+        result.decision = decision
+        if s.film_grain and spec.grain_args and decision.optimal_q is not None:
+            save_sample()
     except _Abort as abort:
         result.decision = Decision(None, "failed", "low", abort.problems)
         if previous is None:                  # never overwrite points saved earlier
@@ -389,6 +438,5 @@ def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Set
     finally:
         if refs is None:
             references.close()
-    result.decision = decision
     save()
     return result
