@@ -83,6 +83,99 @@ report from the results file.
 
 `--help` lists every option.
 
+## Command reference
+
+```text
+.venv/bin/python -m vqa [paths ...] [options]
+```
+
+`paths` are video files or folders. A folder means every video directly inside it
+(subfolders are not searched). With no path, the current folder is used. Put quotes around
+paths that contain spaces.
+
+The report and results file are written to the folder you run the command from. From any
+folder other than the project folder, give the full path to the project's
+`.venv/bin/python`.
+
+### Common tasks
+
+| To do this | Run `.venv/bin/python -m vqa` followed by |
+|------------|-------------------------------------------|
+| Be asked each question | `video.mp4` |
+| Use all the defaults, no questions | `video.mp4 --yes` |
+| Get a quicker, unverified answer | `video.mp4 --no-verify --yes` |
+| Choose encoder and preset | `video.mp4 --encoder x265 --preset x265=medium --yes` |
+| Try two encoders | `video.mp4 --encoder x265 --encoder svtav1 --yes` |
+| Compare presets | `video.mp4 --compare-presets x265=slow,medium --yes` |
+| Analyse a whole folder | `path/to/folder --yes` |
+| Aim for higher quality | `video.mp4 --target 97 --yes` |
+| See which encoders work here | `--list-encoders` |
+| Rebuild the report | `--report-only` |
+| Check the tools on this machine | `--self-test` |
+
+Questions are asked only in a terminal, without `--yes`, and only for what your options
+leave open.
+
+### Options
+
+What to encode:
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--encoder KEY` | `x265` if usable | Encoder to analyse; repeat for more than one. Keys are under [Encoders](#encoders). |
+| `--preset KEY=VALUE` | see below | Preset for one encoder, for example `x265=medium`. |
+| `--compare-presets KEY=A,B,C` | off | Analyse two or more presets and recommend one. Do not combine with `--preset` for the same encoder. |
+| `--bit-depth source\|10` | `source` | `10` makes HEVC and AV1 output 10-bit. |
+| `--film-grain N` | `0` (off) | AV1 film-grain synthesis, `svtav1` or `aom`, up to 50. |
+
+How to measure:
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--target N` | `95` | VMAF score to reach. |
+| `--low-margin N` | `6` | How far the worst frames may fall below the target. |
+| `--clips N` | `5` | Number of test clips. |
+| `--clip-duration S` | `8` | Length of each clip in seconds. |
+| `--upscaled-source` | off | Measure at 1080p. |
+| `--no-verify` | off | Skip the verification encode. |
+| `--verify-seconds S` | `600` | Longest stretch to verify. |
+
+Files and run control:
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--yes` | off | No questions; use the defaults. |
+| `--results FILE` | `vqa_results.json` | Results file, also used to resume. |
+| `--report FILE` | `video_quality_report.html` | HTML report. |
+| `--no-resume` | off | Ignore saved results. |
+| `--workdir FOLDER` | system temp folder | Where temporary clips go; use a drive with free space. |
+| `--threads N` | all cores | Threads to use. |
+| `--timeout-scale X` | `1` | Multiply every time limit, for slow machines. |
+| `--json FILE` | off | With `--self-test`: save the results. |
+| `--list-encoders`, `--report-only`, `--self-test` | | Do that one job and exit. |
+| `--version`, `-h`, `--help` | | Show the version or the option list. |
+
+### Presets
+
+| Encoder | Values, slowest first | Default |
+|---------|-----------------------|---------|
+| `x264`, `x265`, `h264_qsv`, `hevc_qsv`, `av1_qsv` | `veryslow` `slower` `slow` `medium` `fast` `faster` `veryfast` | `slow` |
+| `svtav1` | `2` `3` `4` `5` `6` `8` `10` `12` | `6` |
+| `aom` | `2` `3` `4` `5` `6` | `4` |
+| `vp9` | `0` `1` `2` `3` `4` | `2` |
+| `h264_nvenc`, `hevc_nvenc`, `av1_nvenc` | `p7` `p6` `p5` `p4` `p3` `p2` `p1` | `p6` |
+| `h264_amf`, `hevc_amf`, `av1_amf` | `quality` `balanced` `speed` | `quality` |
+| `h264_vt`, `hevc_vt` | none | |
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | At least one recommendation, or the requested job succeeded. |
+| `1` | No recommendation, or the self-test failed. |
+| `2` | The request or the machine does not allow the run; the message says why. |
+| `130` | Interrupted. Run the same command again to continue. |
+
 ## Encoders
 
 `--list-encoders` shows which of these work on your machine, and why the others do not.
