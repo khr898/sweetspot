@@ -97,6 +97,12 @@ The report and results file are written to the folder you run the command from. 
 folder other than the project folder, give the full path to the project's
 `.venv/bin/python`.
 
+Results add up. Each run adds to `vqa_results.json`, and the report is rebuilt from
+everything in that file, so deleting only the HTML brings old results back. For a clean
+report, delete both files, or give the run its own with `--results new_results.json
+--report new_report.html`. `--no-resume` measures again but keeps other videos' results.
+Both files hold the full paths of your videos.
+
 ### Common tasks
 
 | To do this | Run `.venv/bin/python -m vqa` followed by |
