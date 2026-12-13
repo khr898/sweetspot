@@ -72,6 +72,14 @@ def test_a_failing_verification_moves_one_step_toward_quality(tmp_path, settings
     assert "adjusted after verification" in build_report([result], "now").lower()
 
 
+def test_verification_steps_past_a_copy_of_the_failed_encode(tmp_path, settings):
+    tools = worse_on_the_long_stretch(0.3)
+    tools.same_as = lambda q: 20 if q == 19 else q        # q 19 gives the q 20 file
+    result = analyse(tmp_path, tools, settings)
+    assert (result.decision.optimal_q, result.decision.status) == (18, "found")
+    assert result.verified and long_encodes(tools) == [20, 18], "19 is not verified again"
+
+
 def test_three_failed_steps_leave_no_recommendation(tmp_path, settings):
     tools = worse_on_the_long_stretch(5.0)
     result = analyse(tmp_path, tools, settings)

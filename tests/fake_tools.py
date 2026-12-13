@@ -20,6 +20,7 @@ class FakeTools:
         self.align_offset = 0
         self.identity = 99.0
         self.penalty = lambda clip, q: 0.0
+        self.same_as = lambda q: q   # some encoders give one file for neighbouring values
 
     def __call__(self, cmd, timeout, cwd=None):
         self.calls.append(cmd)
@@ -44,6 +45,7 @@ class FakeTools:
         if "libx264" in cmd:
             q = int(cmd[cmd.index("-crf") + 1])
             self.encodes.append((clip, q))
+            q = self.same_as(q)
             self.q[clip] = q
             broken = self.fail("encode", clip, q)
             if broken:

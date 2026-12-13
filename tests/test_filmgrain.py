@@ -7,7 +7,7 @@ import pytest
 from tests.helpers import make_info, stream_facts
 from tests.test_decision import point
 from tests.test_models import sample_result
-from vqa import cli, encoders
+from vqa import cli, encoders, pipeline
 from vqa.config import Settings
 from vqa.decision import decide
 from vqa.encoders.base import build_encode_cmd
@@ -155,3 +155,16 @@ def test_sample_files_are_saved_and_play(fx_sdr, tmp_path):
         raise AssertionError(args)
     again = analyse_video(info, SVT, "8", settings, vmaf_backend(), run=forbidden)
     assert again.settings["grain_files"] == names
+
+
+@pytest.mark.parametrize("names", [["../../x.grain-sample.mkv", "a.grain-reference.mkv"],
+                                   ["a.grain-sample.mkv", "C:\\x\\a.grain-reference.mkv"],
+                                   ["notes.txt", "a.grain-reference.mkv"], ["a.grain-sample.mkv"],
+                                   "a.grain-sample.mkv"])
+def test_saved_sample_names_must_be_plain_names_this_tool_writes(names):
+    assert pipeline._own_grain_names(names) is None
+
+
+def test_saved_sample_names_this_tool_writes_are_kept():
+    names = ["a b.grain-sample-2.mkv", "a b.grain-reference-2.mkv"]
+    assert pipeline._own_grain_names(names) == names

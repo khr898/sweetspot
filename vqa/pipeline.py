@@ -4,6 +4,7 @@ import hashlib
 import itertools
 import json
 import os
+import re
 import shutil
 import tempfile
 from collections.abc import Callable
@@ -257,6 +258,22 @@ def _free_names(folder: Path, stem: str) -> list[str]:
             return names
 
 
+_GRAIN_NAME = re.compile(r"[^/\\]+\.grain-(sample|reference)(-\d+)?\.mkv")
+
+
+def _own_grain_names(names) -> list[str] | None:
+    """Saved sample names, if they are plain names this tool could have written."""
+    if (isinstance(names, list) and len(names) == 2
+            and all(isinstance(n, str) and _GRAIN_NAME.fullmatch(n) for n in names)):
+        return names
+    return None
+
+
+def _same_encode(a: SweepPoint, b: SweepPoint) -> bool:
+    """True when two test-clip points are, by size and score, the same encode."""
+    return a.valid and b.valid and (a.total_bytes, a.mean) == (b.total_bytes, b.mean)
+
+
 def _save_grain_sample(result: VideoResult, spec: EncoderSpec, clips: list[RefClip],
                        names: list[str] | None, s: Settings, run) -> str | None:
     """The hardest clip encoded at the optimum, and its reference. Returns a problem or None."""
@@ -398,6 +415,10 @@ def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Set
             if len(failed) > _MAX_STEPS or c == c_bounds(spec)[0]:
                 break
             c -= 1
+            # Some encoders (Apple VideoToolbox) give the same file for neighbouring values.
+            # A copy of a failed encode fails again, so step past copies on the test clips.
+            while c > c_bounds(spec)[0] and _same_encode(sample(c), sample(c + 1)):
+                c -= 1
 
         if not failed:
             decision.warnings.append(f"Verification could not be completed: {problem} The result "
@@ -411,7 +432,7 @@ def analyse_video(info: VideoInfo, spec: EncoderSpec, preset: str | None, s: Set
     def save_sample():
         """Reuse the files of an unchanged earlier result; otherwise write them."""
         folder = s.report_path.resolve().parent
-        names = previous.settings.get("grain_files") if previous else None
+        names = _own_grain_names(previous.settings.get("grain_files")) if previous else None
         if (names and previous.decision.optimal_q == result.decision.optimal_q and not measured
                 and all((folder / name).is_file() for name in names)):
             result.settings["grain_files"] = names
