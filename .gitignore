@@ -21,3 +21,5 @@ selftest*.json
 *.grain-sample.mkv
 *.grain-reference.mkv
 tests/golden/data/
+results*.json
+*.bundle
