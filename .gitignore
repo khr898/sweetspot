@@ -18,8 +18,8 @@ __pycache__/
 *_results.json
 *_results.json.tmp
 selftest*.json
-*.grain-sample.mkv
-*.grain-reference.mkv
+*.grain-sample*.mkv
+*.grain-reference*.mkv
 tests/golden/data/
 results*.json
 *.bundle

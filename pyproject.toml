@@ -1,16 +1,17 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "vqa"
 version = "2.0.0"
-description = "Find the smallest visually lossless encode of a video"
+description = "Sweetspot: find the smallest encode of a video that still looks like the source"
+license = {text = "MIT"}
 requires-python = ">=3.10"
-dependencies = ["questionary", "plotly", "rich"]
+dependencies = ["questionary>=2.0", "plotly>=5.0", "rich>=13.0"]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-cov"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0"]
 
 [tool.setuptools.packages.find]
 include = ["vqa*"]

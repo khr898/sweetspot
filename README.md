@@ -123,7 +123,8 @@ stretch; without the space the result is marked not verified.
 | Low | SSIM instead of VMAF, one clip, film grain, or no recommendation. |
 
 The printed command keeps the main video, all audio and all subtitles, and writes an `.mkv`
-next to the source. The target is a number, not a promise about your eyes: compare a few
+next to the source. On Windows, a path containing `$`, `%`, `!` or a backtick gets no command,
+because the shell would expand it; rename the file first. The target is a number, not a promise about your eyes: compare a few
 frames yourself before deleting an original.
 
 ## Tests
@@ -135,3 +136,7 @@ frames yourself before deleting an original.
 Tests needing a tool or encoder you do not have are skipped with the reason. `-m slow` runs
 the system tests; for the Netflix reference vectors see
 [tests/golden/README.md](tests/golden/README.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
