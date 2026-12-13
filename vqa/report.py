@@ -62,9 +62,9 @@ def _verdict(result: VideoResult, stale: bool) -> str:
     else:
         preset = f" with preset {escape(result.preset)}" if result.preset else ""
         parts.append(
-            f'<div class="verdict">Use {spec.q_label} {decision.optimal_q}{preset}. '
-            f'<span class="{decision.confidence}">Confidence: '
-            f"{decision.confidence.title()}.</span></div>"
+            f'<div class="verdict">Use {spec.q_label} {escape(str(decision.optimal_q))}{preset}. '
+            f'<span class="{escape(decision.confidence)}">Confidence: '
+            f"{escape(decision.confidence.title())}.</span></div>"
             f"<div>{_saving_words(result)}</div>"
             f"<div>{verification_line(result)}</div>"
             "<div>Before encoding a whole library, compare source and result side by side "
@@ -182,7 +182,7 @@ def _footer_line(result: VideoResult) -> str:
 
 
 def _comparison(group: list[VideoResult]) -> str:
-    head = "".join(f"<th>{name}</th>" for name in COMPARISON_COLUMNS)
+    head = "".join(f"<th>{escape(name)}</th>" for name in COMPARISON_COLUMNS)
     rows = "".join("<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in row) + "</tr>"
                    for row in comparison_rows(group))
     return (f'<section class="card"><h2>Preset comparison</h2><div class="file">'

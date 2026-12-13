@@ -102,3 +102,9 @@ def test_report_only_without_results(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert cli.main(["--report-only"]) == 2
     assert "no saved results" in capsys.readouterr().out.lower()
+
+
+def test_values_from_an_edited_results_file_are_escaped():
+    edited = result(decision=Decision(23, 'high"><script>x</script>', 'high"><script>x</script>',
+                                      []))
+    assert "<script>x" not in page(edited)
