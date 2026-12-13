@@ -112,12 +112,18 @@ def wait_ok(child: subprocess.Popen, timeout: float) -> bool:
 
 
 _PLAIN = re.compile(r"[A-Za-z0-9_.:=/\\-]+")
+# PowerShell expands $ and backticks inside double quotes, cmd.exe expands % and !.
+_EXPANDS = re.compile(r"[$%!`]")
+WINDOWS_UNSAFE = ("# No command printed: the file path contains $, %, ! or a backtick, which "
+                  "Windows shells would expand. Rename the file and run the analysis again.")
 
 
 def join_command(cmd: list[str]) -> str:
     """Quote a command so that it can be pasted into this system's shell."""
     if sys.platform != "win32":
         return shlex.join(cmd)
+    if any(_EXPANDS.search(part) for part in cmd):
+        return WINDOWS_UNSAFE
     # list2cmdline quotes only spaces, which leaves &, ^, ( and friends to the shell.
     parts = (subprocess.list2cmdline([part]) for part in cmd)
     return " ".join(part if _PLAIN.fullmatch(part) or part.startswith('"') else f'"{part}"'

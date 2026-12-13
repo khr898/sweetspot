@@ -166,3 +166,10 @@ def test_windows_command_quotes_shell_characters(monkeypatch, name):
     path = "C:\\v\\" + name
     line = ffmpeg.join_command(["ffmpeg", "-i", path, "-map", "0:a?"])
     assert line == f'ffmpeg -i "{path}" -map "0:a?"'
+
+
+@pytest.mark.parametrize("name", ["a$(calc).mp4", "%PATH%.mp4", "wow!.mp4", "tick`x.mp4"])
+def test_windows_command_refuses_names_a_shell_would_expand(monkeypatch, name):
+    monkeypatch.setattr(ffmpeg.sys, "platform", "win32")
+    line = ffmpeg.join_command(["ffmpeg", "-i", "C:\\v\\" + name, "out.mkv"])
+    assert line == ffmpeg.WINDOWS_UNSAFE and name not in line
