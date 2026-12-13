@@ -1,13 +1,23 @@
-.DS_Store
-graphify-out/cache/
-graphify-out/20*/
+# Local tooling and notes
+SPEC.md
+CLAUDE.md
+.claude/
+graphify-out/
+tasks/
+
+# Environment and build output
 .venv/
 __pycache__/
 .pytest_cache/
 *.egg-info/
 .coverage
-# Results and reports hold paths to your videos
+.DS_Store
+
+# Reports and results hold the full paths of your videos
+*.html
 *_results.json
 *_results.json.tmp
-*_report.html
+selftest*.json
+*.grain-sample.mkv
+*.grain-reference.mkv
 tests/golden/data/
