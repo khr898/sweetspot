@@ -59,7 +59,7 @@ again (`--no-resume` starts over).
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `--encoder KEY` | `x265` | Encoder to analyse; repeat for more. See [Encoders](#encoders). |
+| `--encoder KEY` | first usable of `x265`, `x264`, `svtav1` | Encoder to analyse; repeat for more. See [Encoders](#encoders). |
 | `--preset KEY=VALUE` | see [Presets](#presets) | Preset for one encoder. |
 | `--compare-presets KEY=A,B` | off | Analyse several presets and recommend the smallest result; a faster preset within 3 % of it wins. |
 | `--bit-depth source\|10` | `source` | `10` makes HEVC and AV1 output 10-bit (less banding). |
@@ -76,8 +76,8 @@ again (`--no-resume` starts over).
 | `--threads N` / `--timeout-scale X` | all cores / `1` | Threads; multiply time limits on slow machines. |
 | `--json FILE` | off | With `--self-test`, save the results. |
 
-`--help` lists everything. Exit codes: `0` recommendation made, `1` none (or self-test
-failed), `2` the run is not possible here, `130` interrupted.
+`--help` lists everything. Exit codes: `0` at least one video got a recommendation, `1` none
+(or self-test failed), `2` the run is not possible here, `130` interrupted.
 
 ### Presets
 
@@ -107,9 +107,9 @@ It holds check results and tool versions, not your file names.
 
 A setting passes when the mean VMAF over all clips reaches the target, and in the worst
 clip the 5th-percentile frame score reaches the target minus the low margin (95 and 89 by
-default), so a good average cannot hide a bad scene. The recommendation is the most
-compressed passing setting, found by searching down from the best quality without skipping
-over a failure.
+default), so a good average cannot hide a bad scene. The search bisects between the best
+and most compressed settings, re-checks the setting just above the answer, and recommends the
+most compressed setting that passed.
 
 The chosen setting is then verified on a longer stretch (the whole video, or 10 minutes from
 the middle). If it falls short, it moves one step toward better quality, up to three times.
@@ -118,7 +118,7 @@ stretch; without the space the result is marked not verified.
 
 | Confidence | Meaning |
 |------------|---------|
-| High | VMAF, three or more clips, and the setting was verified or its next lower setting was measured and failed. |
+| High | VMAF, three or more clips, and the setting was verified or the next more compressed setting was measured and failed. |
 | Medium | HDR video, only two clips, noisy readings, an unmeasured neighbour, or the end of the encoder's range. |
 | Low | SSIM instead of VMAF, one clip, film grain, or no recommendation. |
 
